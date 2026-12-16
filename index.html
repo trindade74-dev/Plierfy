@@ -32,5 +32,5 @@ document.getElementById('inst').onclick=async()=>{
   :'Abra o menu do navegador (⋮) e toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.';
 };
 addEventListener('appinstalled',()=>{how.style.display='block';how.textContent='Instalado. Procure o Plierfy na tela inicial.'});
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
 </script></body></html>

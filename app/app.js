@@ -348,7 +348,11 @@ function vCfg(){
  <label>Tensão padrão do cálculo</label>${seg('cvolt',[[127,'127 V'],[220,'220 V']],S.volt)}</div>
  <h2>Critério do disjuntor</h2><div class="card"><p class="muted">O app escolhe o menor disjuntor padrão acima da corrente de projeto, nunca igual a ela, e exige folga de ${Math.round((D.margemCont-1)*100)}% em carga contínua (chuveiro, wallbox, ar-condicionado, motor). Depois escolhe o cabo cuja capacidade corrigida seja maior ou igual ao disjuntor (Ib ≤ In ≤ Iz) e que fique dentro de ${D.limQueda}% de queda.</p></div>
  <h2>Fontes dos parâmetros</h2>${D.fontes.map(x=>`<div class="card"><b>${x.t}</b><div class="muted">${x.d}</div></div>`).join('')}
- <h2>Dados</h2><div class="card"><button class="btn bad" data-act="wipe">Apagar quadro e circuitos</button><p class="muted">Tudo fica só neste aparelho. Versão dos dados ${D.versao}.</p></div>`;
+ <h2>Versão e cache</h2><div class="card">
+ <div class="kv"><span>Versão dos dados</span><b>${D.versao}</b></div>
+ <button class="btn" data-act="atualizar">Limpar cache e atualizar</button>
+ <p class="muted">Use se o app abrir uma versão antiga. Apaga só o cache do aplicativo; os circuitos e o quadro continuam.</p></div>
+ <h2>Dados</h2><div class="card"><button class="btn bad" data-act="wipe">Apagar quadro e circuitos</button><p class="muted">Tudo fica só neste aparelho.</p></div>`;
 }
 
 /* ---------- eventos ---------- */
@@ -393,6 +397,13 @@ document.addEventListener('click',e=>{
  else if(act==='addbay'){S.bays.push([]);save();vMont()}
  else if(act==='delbay'){const i=S.bays.findIndex((b,i)=>i>0&&!b.length);if(i>0){S.bays.splice(i,1);save();vMont()}else toast('Nenhuma baia vazia')}
  else if(act==='nrreset'){S.nr={};save();vNormas()}
+ else if(act==='atualizar'){
+  a.textContent='Atualizando…';
+  (async()=>{try{
+   if('serviceWorker' in navigator){const rs=await navigator.serviceWorker.getRegistrations();for(const r of rs)await r.unregister()}
+   if(window.caches){const ks=await caches.keys();for(const k of ks)await caches.delete(k)}
+  }catch(e){}
+  location.reload(true)})()}
  else if(act==='wipe'){if(a.dataset.sure){S.it=[];S.bays=[[]];save();toast('Apagado');vCfg()}else{a.dataset.sure=1;a.textContent='Toque de novo para confirmar'}}
 });
 function refresh(){({quadro:vQuadro,mont:vMont})[tab]?.()}
@@ -412,5 +423,5 @@ document.addEventListener('input',e=>{
 });
 function hdr(){$('#std').textContent=S.padrao==='neo'?'NEOENERGIA DF':'PADRÃO GENÉRICO'}
 F.volt=S.volt;hdr();setTab('calc');
-if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
 })();
