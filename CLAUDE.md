@@ -1,0 +1,43 @@
+# Plierfy
+
+PWA pessoal de elétrica (uso do Matheus, eletricista em Brasília). Dimensiona bitola de cabo e disjuntor pela NBR 5410, com quadro de cargas, montagem visual do quadro e referência de normas. Padrão de entrada: Neoenergia Brasília. Funciona offline.
+
+Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push na `main`).
+
+## Estrutura
+
+- HTML, CSS e JS puros. Sem build, sem framework, sem dependências.
+- `index.html`: página de apresentação, com botão "Adicionar à tela inicial" (beforeinstallprompt no Android, instruções no iOS).
+- `manifest.webmanifest` e `sw.js`: únicos, na raiz, escopo `/`. `start_url` é `/app/index.html`.
+- `app/sw.js`: service worker legado. Só existe para se desinstalar e limpar cache em instalações antigas. Não adicionar lógica nele.
+- `app/index.html`: carrega, nesta ordem, `tabelas.js`, `data.js`, `calc.js`, `app.js`.
+- `app/tabelas.js` (`window.TAB`): tabela 36 da NBR 5410 (A1 a G, cobre e alumínio, PVC e EPR), agrupamento Ref1 a Ref5, temperatura ar e solo, resistências.
+- `app/data.js` (`window.DATA`): disjuntores padrão, margem de 5% para carga contínua, presets de equipamentos, categorias Neoenergia, textos de normas.
+- `app/calc.js` (`window.ENG`): motor de cálculo. `dimensionar(f, D)` devolve seção, disjuntor, Iz, queda de tensão.
+- `app/app.js`: interface (abas Calcular, Quadro, Montagem, Normas, Ajustes). Estado em `localStorage`, chave `eletrica.v1`.
+- `app/styles.css`: estilo (paleta Sollun: fundo #0b0a14, laranja #d97543, ciano #7dd3d8).
+
+## Regras do cálculo (não quebrar)
+
+- Ib ≤ In ≤ Iz. O disjuntor é o menor padrão estritamente acima de Ib; carga contínua (chuveiro, wallbox, ar-condicionado, motor) usa Ib × 1,05.
+- Circuito exclusivo (chuveiro, wallbox) usa fator de agrupamento 1.
+- Presets podem ter `minIn` (disjuntor mínimo do equipamento).
+- Queda de tensão máxima 4% em circuito terminal. Método AC: resistência a 70 °C (PVC) ou 90 °C (EPR), efeito pelicular e de proximidade, reatância.
+- Só 127 V e 220 V. Sem 380 V.
+- Fases: R = A (preto), S = B (vermelho), T = C (branco).
+- Conferências feitas: 7500 W 220 V dá 6 mm² e 40 A; wallbox 7,4 kW 220 V dá 6 mm² e 40 A; 5500 W 127 V dá 10 mm² e 50 A.
+- Ao mexer em `tabelas.js`, conferir contra a NBR 5410 ou o guia Prysmian. Um valor de B1 35 mm² já esteve errado (o certo é 110 A).
+
+## Montagem (arrastar e soltar)
+
+Baias de 12 polos. Arrasto por pointer events: toque segura 300 ms, mouse usa limiar de 5 px. Clone visual `.dragg`, barra de inserção `.ins`. Não renomear `.dragg` para `.ghost` (colide com `.btn.ghost`).
+
+## Cache e PWA
+
+Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v5` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
+
+## Convenções
+
+- Texto da interface em português do Brasil.
+- Preferir mudanças pequenas e diretas. Não introduzir build nem bibliotecas sem pedido.
+- Testar no navegador (celular e desktop) e conferir o cálculo com os casos acima antes de dar push.
