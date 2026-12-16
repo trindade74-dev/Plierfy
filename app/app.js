@@ -8,41 +8,11 @@ function load(){const def={padrao:'neo',volt:220,it:[],bays:[[]],seq:1,nr:{}};tr
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
 let tab='calc';
-let F={nome:'Chuveiro 5500 W',pot:5500,dist:15,poles:2,volt:220,fp:1,metodo:'B1',agrup:1,temp:30,min:2.5,mol:true,cont:true,excl:true,minIn:0};
+let F={nome:'Chuveiro 5500 W',pot:5500,dist:15,poles:2,volt:220,fp:1,metodo:'B1',agrup:1,temp:30,min:2.5,mol:true,cont:true,excl:true,minIn:0,
+ material:'COBRE',isol:'PVC',ref:'Ref1',disp:'T',distEixos:0};
 
-/* ---------- cálculo (NBR 5410: Ib <= In <= Iz) ---------- */
-function std(i){return D.breakers.find(b=>b>=i)}
-// resistência do condutor na temperatura de operação, em Ω/m
-function rOhmM(s){const r0=D.r0&&D.r0[s];
- if(!r0)return D.rho/s;
- return r0*(1+D.alfa20*(D.topPVC-20))/1000;}
-function pickIn(Ib,cont,minIn){
- // nunca igual à corrente de projeto; carga contínua ganha margem
- const alvo=Ib*(cont?D.margemCont:1);
- let In=D.breakers.find(b=>b>Ib&&b>=alvo);
- if(minIn){const m=std(minIn);if(m&&(!In||m>In))In=m}
- return In;
-}
-function calc(f){
- const n=f.poles==3?3:2;
- const Ib=f.poles==3?f.pot/(Math.sqrt(3)*f.volt*f.fp):f.pot/(f.volt*f.fp);
- if(!isFinite(Ib)||Ib<=0)return{ok:false,Ib:0};
- const ag=f.excl?1:Math.max(1,f.agrup);
- const fk=(D.agrup[Math.min(ag,D.agrup.length-1)]||0.5)*(D.temp[f.temp]||1);
- const In=pickIn(Ib,f.cont,f.minIn);
- if(!In)return{ok:false,Ib,fk};
- const tab=D.amp[f.metodo][n];
- for(const [s,i] of tab){
-  if(s<f.min)continue;
-  const Iz=i*fk;
-  if(In>Iz)continue;                         // o disjuntor tem de proteger o cabo
-  const k=n==3?Math.sqrt(3):2,dv=k*rOhmM(s)*f.dist*Ib,pct=dv/f.volt*100;
-  if(pct>D.limQueda)continue;
-  const Inmax=D.breakers.filter(b=>b<=Iz).pop()||0;
-  return{ok:true,Ib,In,s,Iz,pct,dv,fk,Inmax,ag};
- }
- return{ok:false,Ib,In,fk};
-}
+/* ---------- cálculo: motor em calc.js ---------- */
+const calc=f=>window.ENG.dimensionar(f,D);
 
 /* ---------- cargas e fases ---------- */
 const pairs=['RS','ST','TR'];
@@ -87,6 +57,11 @@ function setTab(t){tab=t;document.querySelectorAll('#nav button').forEach(b=>b.c
 function seg(name,opts,val){return`<div class="seg" data-seg="${name}">${opts.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(val)?'on':''}">${l}</button>`).join('')}</div>`}
 
 /* ---------- tela: calcular ---------- */
+const E=window.ENG;
+// mantém método e disposição válidos para o número de condutores carregados
+function fixMetodo(){const n=F.poles==3?3:2;
+ if(!E.metodos.find(m=>m.id===F.metodo&&m.n.includes(n)))F.metodo='B1';
+ const d=E.disps[F.metodo+n];F.disp=d?d[0][0]:'T';}
 function vCalc(){
  $('#main').innerHTML=`
  <h2>Equipamento</h2>
@@ -102,32 +77,45 @@ function vCalc(){
  </div>
  <h2>Instalação</h2>
  <div class="card">
-  <div class="row"><div><label>Método</label><select id="f_metodo"><option value="B1">B1 · eletroduto embutido</option><option value="C">C · sobre parede</option></select></div>
-  <div><label>Fator de potência</label><input id="f_fp" type="number" step="0.05" value="${F.fp}"></div></div>
-  <div class="row"><div><label>Circuitos no eletroduto</label><input id="f_agrup" type="number" min="1" max="9" value="${F.agrup}" ${F.excl?'disabled':''}></div>
-  <div><label>Temp. ambiente °C</label><select id="f_temp">${Object.keys(D.temp).map(t=>`<option ${t==F.temp?'selected':''}>${t}</option>`).join('')}</select></div></div>
+  <label>Método de instalação</label>
+  <select id="f_metodo">${E.metodos.filter(m=>m.n.includes(F.poles==3?3:2)).map(m=>`<option value="${m.id}">${m.t}</option>`).join('')}</select>
+  ${E.disps[F.metodo+(F.poles==3?3:2)]?`<label>Disposição dos cabos</label>${seg('disp',E.disps[F.metodo+(F.poles==3?3:2)],F.disp)}`:''}
+  <div class="row"><div><label>Condutor</label>${seg('material',[['COBRE','Cobre'],['AL','Alumínio']],F.material)}</div>
+  <div><label>Isolação</label>${seg('isol',[['PVC','PVC 70°'],['EPR','EPR 90°']],F.isol)}</div></div>
+  <div class="row"><div><label>Fator de potência</label><input id="f_fp" type="number" step="0.05" value="${F.fp}"></div>
+  <div><label>Temp. ${F.metodo=='D'?'do solo':'ambiente'} °C</label><input id="f_temp" type="number" value="${F.temp}"></div></div>
   <label>Circuito exclusivo</label>${seg('excl',[[1,'Sim'],[0,'Não']],F.excl?1:0)}
+  ${F.excl?'':`<label>Circuitos agrupados</label><input id="f_agrup" type="number" min="1" max="20" value="${F.agrup}">
+  <label>Como estão agrupados</label><select id="f_ref">${E.refsAgrup.map(([k,t])=>`<option value="${k}">${t}</option>`).join('')}</select>`}
   <label>Carga contínua (chuveiro, wallbox, ar-cond.)</label>${seg('cont',[[1,'Sim'],[0,'Não']],F.cont?1:0)}
-  <div class="row"><div><label>Seção mínima</label><select id="f_min">${[1.5,2.5,4,6].map(s=>`<option ${s==F.min?'selected':''}>${s}</option>`).join('')}</select></div>
+  <div class="row"><div><label>Seção mínima</label><select id="f_min">${[1.5,2.5,4,6,10].map(s=>`<option ${s==F.min?'selected':''}>${s}</option>`).join('')}</select></div>
   <div><label>Área molhada / DR</label>${seg('mol',[[1,'Sim'],[0,'Não']],F.mol?1:0)}</div></div>
+  <label>Distância entre eixos dos condutores (mm)</label><input id="f_de" type="number" step="0.5" value="${F.distEixos||''}" placeholder="automático: cabos encostados">
+  <p class="muted">Usada só na reatância da queda de tensão. Em eletroduto, deixe em branco.</p>
  </div>
  <h2>Resultado</h2><div id="res"></div>`;
- $('#f_metodo').value=F.metodo;res();
+ $('#f_metodo').value=F.metodo;if($('#f_ref'))$('#f_ref').value=F.ref;res();
 }
 function res(){
  const r=calc(F),e=$('#res');if(!e)return;
  if(!r.Ib){e.innerHTML='<div class="card muted">Informe potência e tensão.</div>';return}
- if(!r.ok){e.innerHTML=`<div class="card" style="border-color:var(--bad)"><b class="bad">Sem solução na tabela.</b><p class="muted">Corrente de projeto ${fmt(r.Ib)} A${r.In?', disjuntor '+r.In+' A':''}. Aumente a seção máxima, reduza a distância ou divida a carga em mais de um circuito (queda máx. ${D.limQueda}%).</p></div>`;return}
+ if(!r.ok){
+  const pq=r.porIz?`O cabo de ${fmt(r.porIz.s,1)} mm² aguenta a corrente, mas a queda passa de ${D.limQueda}%.`:'';
+  e.innerHTML=`<div class="card" style="border-color:var(--bad)"><b class="bad">Sem solução na tabela.</b><p class="muted">Corrente de projeto ${fmt(r.Ib)} A${r.In?', disjuntor '+r.In+' A':''}. ${r.semTabela?'Esta combinação de método, material e número de condutores não existe na tabela.':pq+' Reduza a distância, aumente a seção mínima ou divida a carga.'}</p></div>`;return}
  e.innerHTML=`<div class="card hl"><div class="row">
   <div><div class="muted">CABO</div><div class="big">${fmt(r.s,1)}<small style="font-size:14px"> mm²</small></div></div>
   <div><div class="muted">DISJUNTOR</div><div class="big">${r.In}<small style="font-size:14px"> A</small></div></div></div>
   <div class="kv"><span>Corrente de projeto Ib</span><b>${fmt(r.Ib,2)} A</b></div>
-  <div class="kv"><span>Capacidade do cabo Iz</span><b>${fmt(r.Iz,1)} A</b></div>
+  <div class="kv"><span>Corrente da tabela</span><b>${fmt(r.i0,1)} A (${F.metodo}, ${r.n} cond.)</b></div>
+  <div class="kv"><span>Capacidade corrigida Iz</span><b>${fmt(r.Iz,1)} A</b></div>
+  <div class="kv"><span>Fator de temperatura</span><b>${fmt(r.ft,2)} (${F.temp} °C, ${r.local})</b></div>
+  <div class="kv"><span>Fator de agrupamento</span><b>${fmt(r.fa,2)}${F.excl?' (exclusivo)':' ('+F.agrup+' circ.)'}</b></div>
   <div class="kv"><span>Disjuntor máximo p/ este cabo</span><b>${r.Inmax} A</b></div>
-  <div class="kv"><span>Fator de correção</span><b>${fmt(r.fk,2)} (${r.ag} circ., ${F.temp} °C)</b></div>
   <div class="kv"><span>Queda de tensão</span><b class="${r.pct>3?'warn':'ok'}">${fmt(r.pct,2)} % (${fmt(r.dv,1)} V)</b></div>
+  <div class="kv"><span>R e X do condutor</span><b>${fmt(r.Rca,3)} + j${fmt(r.XL,3)} Ω/km</b></div>
   <div class="kv"><span>Curva sugerida</span><b>${F.cont?'C':'B / C'}</b></div>
   <div style="margin-top:8px"><span class="tag ok">Ib ${fmt(r.Ib)} ≤ In ${r.In} ≤ Iz ${fmt(r.Iz)}</span>
+  ${r.porQueda?`<span class="tag warn">subiu de ${fmt(r.secaoIz,1)} mm² por causa da queda</span>`:''}
   ${F.mol?'<span class="tag ok">DR 30 mA obrigatório</span>':'<span class="tag warn">DR 30 mA recomendado</span>'}
   ${F.excl?'<span class="tag ok">circuito exclusivo</span>':''}</div>
   <div style="margin-top:10px"><button class="btn cta" data-act="save">+ Salvar no quadro</button></div></div>
@@ -344,10 +332,11 @@ function vNormas(){
  <h2>Neoenergia Brasília</h2><div class="card">${D.categorias.map(c=>`<div class="kv"><span>${c.c}</span><b>${c.d}</b></div>`).join('')}<p class="muted">Conferir categoria e demanda no DIS-NOR-030 vigente.</p></div>`;
 }
 function ref(){
- let h='<div class="kv"><span class="muted">Circuito exclusivo, B1, 30 °C, até 20 m</span><b class="muted">cabo · disj.</b></div>';
+ let h='<div class="kv"><span class="muted">Cobre PVC, B1, exclusivo, 30 °C, 15 m</span><b class="muted">cabo · disj.</b></div>';
  D.presets.filter(p=>p.cont&&p.poles<3).forEach(p=>{
   [220,127].forEach(v=>{
-   const r=calc({pot:p.p,dist:15,poles:v==127?1:p.poles,volt:v,fp:p.fp,metodo:'B1',agrup:1,temp:30,min:p.min,cont:true,excl:true,minIn:p.minIn||0});
+   const r=calc({pot:p.p,dist:15,poles:v==127?1:p.poles,volt:v,fp:p.fp,metodo:'B1',agrup:1,temp:30,min:p.min,
+    cont:true,excl:true,minIn:p.minIn||0,material:'COBRE',isol:'PVC',ref:'Ref1',disp:'T',distEixos:0});
    if(r.ok)h+=`<div class="kv"><span>${p.n} · ${v} V</span><b>${fmt(r.s,1)} mm² · ${r.In} A</b></div>`;
   });
  });
@@ -368,10 +357,13 @@ document.addEventListener('click',e=>{
  const sb=e.target.closest('.seg button:not([data-act])');
  if(sb){const g=sb.parentElement.dataset.seg,v=sb.dataset.v;
   if(g==='volt'){F.volt=+v;vCalc()}
-  else if(g==='poles'){F.poles=+v;vCalc()}
+  else if(g==='poles'){F.poles=+v;fixMetodo();vCalc()}
   else if(g==='mol'){F.mol=v==='1';vCalc()}
   else if(g==='cont'){F.cont=v==='1';vCalc()}
   else if(g==='excl'){F.excl=v==='1';vCalc()}
+  else if(g==='material'){F.material=v;if(v==='AL'&&F.min<10)F.min=10;vCalc()}
+  else if(g==='isol'){F.isol=v;vCalc()}
+  else if(g==='disp'){F.disp=v;vCalc()}
   else if(g==='padrao'){S.padrao=v;save();vCfg();hdr()}
   else if(g==='cvolt'){S.volt=+v;F.volt=+v;save();vCfg()}
   else if(g==='ad_k'){AD.k=v;addSheet()}
@@ -407,12 +399,15 @@ function refresh(){({quadro:vQuadro,mont:vMont})[tab]?.()}
 document.addEventListener('input',e=>{
  const t=e.target,m={f_nome:'nome',f_pot:'pot',f_dist:'dist',f_fp:'fp',f_agrup:'agrup'}[t.id];
  if(m){F[m]=m==='nome'?t.value:(parseFloat(t.value)||0);res();return}
- if(t.id==='f_metodo'){F.metodo=t.value;res()}
+ if(t.id==='f_metodo'){F.metodo=t.value;const d=E.disps[F.metodo+(F.poles==3?3:2)];if(d)F.disp=d[0][0];vCalc()}
+ if(t.id==='f_ref'){F.ref=t.value;res()}
+ if(t.id==='f_de'){F.distEixos=parseFloat(t.value)||0;res()}
  if(t.id==='f_temp'){F.temp=+t.value;res()}
  if(t.id==='f_min'){F.min=+t.value;res()}
  if(t.id==='preset'&&t.value!==''){const p=D.presets[t.value];
   Object.assign(F,{nome:p.n,pot:p.p,fp:p.fp,min:p.min,mol:p.mol,volt:p.v,poles:p.poles,cont:!!p.cont,excl:!!p.excl,minIn:p.minIn||0});
-  vCalc();$('#preset').value=t.value}
+  if(F.material==='AL'&&F.min<10)F.min=10;
+  fixMetodo();vCalc();$('#preset').value=t.value}
  if(t.dataset.nr!==undefined){S.nr[t.dataset.nr]=t.checked;save()}
 });
 function hdr(){$('#std').textContent=S.padrao==='neo'?'NEOENERGIA DF':'PADRÃO GENÉRICO'}
