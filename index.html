@@ -1,18 +1,36 @@
 <!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Plierfy · Download</title>
+<title>Plierfy</title><meta name="theme-color" content="#0b0a14">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="app/icons/icon-192.png">
 <style>
 :root{color-scheme:dark}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0a14 radial-gradient(#1a1830 1px,transparent 1px) 0 0/18px 18px;color:#ebc9a0;font-family:system-ui,sans-serif}
 main{max-width:420px;padding:28px;text-align:center}
 h1{font:600 14px ui-monospace,monospace;letter-spacing:.2em;color:#7dd3d8;margin:0 0 6px}
 h2{font-size:30px;margin:8px 0}p{color:#c9a878;line-height:1.5}
-a.b{display:block;margin:12px 0;padding:14px;border-radius:12px;border:1.5px solid #d97543;color:#d97543;text-decoration:none;font-weight:600}
-a.b.cta{background:#fc6e20;border-color:#fc6e20;color:#1a0d05}
+.b{display:block;width:100%;margin:12px 0;padding:14px;border-radius:12px;border:1.5px solid #d97543;background:none;color:#d97543;text-decoration:none;font:600 16px system-ui;cursor:pointer;box-sizing:border-box}
+.b.cta{background:#fc6e20;border-color:#fc6e20;color:#1a0d05}
+#how{display:none;text-align:left;border:1.5px solid #2a2840;border-radius:12px;padding:12px 16px;font-size:14px;color:#c9a878}
 small{color:#7a6f60}
 </style></head><body><main>
 <h1>⚡ PLIERFY</h1><h2>App de elétrica</h2>
 <p>Cálculo de bitola e disjuntor, balanceamento de fases, montagem de quadro e normas. Funciona offline.</p>
-<a class="b cta" href="Eletrica-PWA.zip" download>Baixar (.zip)</a>
-<a class="b" href="app/">Abrir e instalar no celular</a>
+<button class="b cta" id="inst">Adicionar à tela inicial</button>
+<div id="how"></div>
+<a class="b" href="app/">Abrir o app agora</a>
 <small>Valores de tabelas para consulta; conferir com a NBR 5410.</small>
-</main></body></html>
+</main>
+<script>
+let dp=null;
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();dp=e});
+const how=document.getElementById('how');
+document.getElementById('inst').onclick=async()=>{
+ if(matchMedia('(display-mode: standalone)').matches){location.href='app/';return}
+ if(dp){dp.prompt();await dp.userChoice;dp=null;return}
+ const ios=/iphone|ipad|ipod/i.test(navigator.userAgent);
+ how.style.display='block';
+ how.innerHTML=ios?'No iPhone: toque em <b>Compartilhar</b> (quadrado com seta) e depois em <b>Adicionar à Tela de Início</b>. Use o Safari.'
+  :'Abra o menu do navegador (⋮) e toque em <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.';
+};
+addEventListener('appinstalled',()=>{how.style.display='block';how.textContent='Instalado. Procure o Plierfy na tela inicial.'});
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>

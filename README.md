@@ -1,7 +1,6 @@
 # Plierfy
 
-PWA de elétrica (cálculos, quadro, normas) com página de download.
+PWA de elétrica (cálculos, quadro, normas).
 
-- `index.html`: página de download
+- `index.html`: página para adicionar à tela inicial
 - `app/`: o PWA
-- `Eletrica-PWA.zip`: pacote para baixar
