@@ -1,66 +1,88 @@
 (()=>{
-const D=window.DATA,CAP=12,KEY='eletrica.v1';
+const D=window.DATA,CAP=12,PW=34,GAP=3,KEY='eletrica.v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=(n,d=1)=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:d,minimumFractionDigits:0});
 let S=load();
 function load(){const def={padrao:'neo',volt:220,it:[],bays:[[]],seq:1,nr:{}};try{return Object.assign(def,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){return def}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)}
+function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
 let tab='calc';
-let F={nome:'Chuveiro 5500 W',pot:5500,dist:15,poles:2,volt:220,fp:1,metodo:'B1',agrup:2,temp:30,min:2.5,mol:true};
+let F={nome:'Chuveiro 5500 W',pot:5500,dist:15,poles:2,volt:220,fp:1,metodo:'B1',agrup:1,temp:30,min:2.5,mol:true,cont:true,excl:true,minIn:0};
 
-/* ---------- cálculo ---------- */
+/* ---------- cálculo (NBR 5410: Ib <= In <= Iz) ---------- */
+function std(i){return D.breakers.find(b=>b>=i)}
+function pickIn(Ib,cont,minIn){
+ // nunca igual à corrente de projeto; carga contínua ganha margem
+ const alvo=Ib*(cont?D.margemCont:1);
+ let In=D.breakers.find(b=>b>Ib&&b>=alvo);
+ if(minIn){const m=std(minIn);if(m&&(!In||m>In))In=m}
+ return In;
+}
 function calc(f){
  const n=f.poles==3?3:2;
  const Ib=f.poles==3?f.pot/(Math.sqrt(3)*f.volt*f.fp):f.pot/(f.volt*f.fp);
- const fk=(D.agrup[Math.min(f.agrup,D.agrup.length-1)]||0.5)*(D.temp[f.temp]||1);
- const In=D.breakers.find(b=>b>=Ib);
  if(!isFinite(Ib)||Ib<=0)return{ok:false,Ib:0};
- for(const [s,i] of D.amp[f.metodo][n]){
+ const ag=f.excl?1:Math.max(1,f.agrup);
+ const fk=(D.agrup[Math.min(ag,D.agrup.length-1)]||0.5)*(D.temp[f.temp]||1);
+ const In=pickIn(Ib,f.cont,f.minIn);
+ if(!In)return{ok:false,Ib,fk};
+ const tab=D.amp[f.metodo][n];
+ for(const [s,i] of tab){
   if(s<f.min)continue;
   const Iz=i*fk;
-  if(!In||In>Iz)continue;
+  if(In>Iz)continue;                         // o disjuntor tem de proteger o cabo
   const k=n==3?Math.sqrt(3):2,dv=k*D.rho*f.dist*Ib/s,pct=dv/f.volt*100;
   if(pct>D.limQueda)continue;
-  return{ok:true,Ib,In,s,Iz,pct,dv,fk};
+  const Inmax=D.breakers.filter(b=>b<=Iz).pop()||0;
+  return{ok:true,Ib,In,s,Iz,pct,dv,fk,Inmax,ag};
  }
  return{ok:false,Ib,In,fk};
 }
+
+/* ---------- cargas e fases ---------- */
 const pairs=['RS','ST','TR'];
-function loads(){const l={R:0,S:0,T:0};let nm={R:0,S:0,T:0};
+function loads(){const l={R:0,S:0,T:0},nm={R:0,S:0,T:0};
  S.it.forEach(c=>{if(!c.ib||!c.fase||c.k==='dr'||c.k==='dps')return;[...c.fase].forEach(p=>{l[p]+=c.ib;if(c.fase.length==1)nm[p]+=c.ib})});
  const a=nm.R,b=nm.S,c=nm.T,N=Math.sqrt(Math.max(0,a*a+b*b+c*c-a*b-b*c-a*c));
  const avg=(l.R+l.S+l.T)/3,mx=Math.max(l.R,l.S,l.T);
  return{l,N,avg,mx,imb:avg>0?(mx-avg)/avg*100:0};
 }
 function lightest(poles){const {l}=loads();
- if(poles==3)return'RST';
+ if(poles>=3)return'RST';
  if(poles==2)return pairs.slice().sort((x,y)=>(l[x[0]]+l[x[1]])-(l[y[0]]+l[y[1]]))[0];
  return['R','S','T'].sort((x,y)=>l[x]-l[y])[0];}
 function balance(){
  const its=S.it.filter(c=>c.ib&&c.poles<3&&(c.k==='dj'||c.k==='smart')).sort((a,b)=>b.ib-a.ib);
- S.it.forEach(c=>{if(its.includes(c))c.fase=null});
- its.forEach(c=>{c.fase=lightest(c.poles)});
- organize();save();
+ its.forEach(c=>c.fase=null);
+ its.forEach(c=>c.fase=lightest(c.poles));
+ save();
 }
 function organize(){
  const ord={dps:0,dr:1,dj:2,smart:2};
  const all=S.it.slice().sort((a,b)=>(ord[a.k]-ord[b.k])||String(a.fase||'').localeCompare(String(b.fase||''))||a.nome.localeCompare(b.nome));
  S.bays=[[]];let used=0;
  all.forEach(c=>{if(used+c.poles>CAP){S.bays.push([]);used=0}S.bays[S.bays.length-1].push(c.id);used+=c.poles});
+ save();
 }
-function sync(){const ids=new Set(S.it.map(c=>c.id));S.bays=S.bays.map(b=>b.filter(i=>ids.has(i)));
- const placed=new Set(S.bays.flat());S.it.forEach(c=>{if(!placed.has(c.id)){S.bays[S.bays.length-1].push(c.id)}});
- if(!S.bays.length)S.bays=[[]];}
-function addItem(o){const c=Object.assign({id:'c'+(S.seq++),k:'dj',nome:'Circuito '+S.seq,poles:1,In:20,ib:0,fase:null},o);
- if(c.k==='dj'||c.k==='smart')c.fase=c.fase||lightest(c.poles);
+function sync(){const ids=new Set(S.it.map(c=>c.id));
+ S.bays=(S.bays&&S.bays.length?S.bays:[[]]).map(b=>b.filter(i=>ids.has(i)));
+ const placed=new Set(S.bays.flat());
+ S.it.forEach(c=>{if(!placed.has(c.id)){
+  let bi=S.bays.findIndex(b=>poles(b)+c.poles<=CAP);
+  if(bi<0){S.bays.push([]);bi=S.bays.length-1}
+  S.bays[bi].push(c.id)}});
+}
+function poles(bay){return bay.reduce((a,i)=>a+(S.it.find(c=>c.id===i)?.poles||0),0)}
+function addItem(o){const c=Object.assign({id:'c'+(S.seq++),k:'dj',nome:'Circuito',poles:1,In:20,ib:0,fase:null},o);
+ if((c.k==='dj'||c.k==='smart')&&!c.fase)c.fase=lightest(c.poles);
  S.it.push(c);sync();save();return c}
 
-/* ---------- views ---------- */
+/* ---------- navegação ---------- */
 function setTab(t){tab=t;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));({calc:vCalc,quadro:vQuadro,mont:vMont,normas:vNormas,cfg:vCfg})[t]();window.scrollTo(0,0)}
 function seg(name,opts,val){return`<div class="seg" data-seg="${name}">${opts.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(val)?'on':''}">${l}</button>`).join('')}</div>`}
 
+/* ---------- tela: calcular ---------- */
 function vCalc(){
  $('#main').innerHTML=`
  <h2>Equipamento</h2>
@@ -78,8 +100,10 @@ function vCalc(){
  <div class="card">
   <div class="row"><div><label>Método</label><select id="f_metodo"><option value="B1">B1 · eletroduto embutido</option><option value="C">C · sobre parede</option></select></div>
   <div><label>Fator de potência</label><input id="f_fp" type="number" step="0.05" value="${F.fp}"></div></div>
-  <div class="row"><div><label>Circuitos agrupados</label><input id="f_agrup" type="number" min="1" max="9" value="${F.agrup}"></div>
+  <div class="row"><div><label>Circuitos no eletroduto</label><input id="f_agrup" type="number" min="1" max="9" value="${F.agrup}" ${F.excl?'disabled':''}></div>
   <div><label>Temp. ambiente °C</label><select id="f_temp">${Object.keys(D.temp).map(t=>`<option ${t==F.temp?'selected':''}>${t}</option>`).join('')}</select></div></div>
+  <label>Circuito exclusivo</label>${seg('excl',[[1,'Sim'],[0,'Não']],F.excl?1:0)}
+  <label>Carga contínua (chuveiro, wallbox, ar-cond.)</label>${seg('cont',[[1,'Sim'],[0,'Não']],F.cont?1:0)}
   <div class="row"><div><label>Seção mínima</label><select id="f_min">${[1.5,2.5,4,6].map(s=>`<option ${s==F.min?'selected':''}>${s}</option>`).join('')}</select></div>
   <div><label>Área molhada / DR</label>${seg('mol',[[1,'Sim'],[0,'Não']],F.mol?1:0)}</div></div>
  </div>
@@ -89,24 +113,28 @@ function vCalc(){
 function res(){
  const r=calc(F),e=$('#res');if(!e)return;
  if(!r.Ib){e.innerHTML='<div class="card muted">Informe potência e tensão.</div>';return}
- if(!r.ok){e.innerHTML=`<div class="card" style="border-color:var(--bad)"><b class="bad">Sem solução na tabela.</b><p class="muted">Corrente de projeto ${fmt(r.Ib)} A. Aumente a seção, divida o circuito ou revise distância e agrupamento (queda máx. ${D.limQueda}%).</p></div>`;return}
+ if(!r.ok){e.innerHTML=`<div class="card" style="border-color:var(--bad)"><b class="bad">Sem solução na tabela.</b><p class="muted">Corrente de projeto ${fmt(r.Ib)} A${r.In?', disjuntor '+r.In+' A':''}. Aumente a seção máxima, reduza a distância ou divida a carga em mais de um circuito (queda máx. ${D.limQueda}%).</p></div>`;return}
  e.innerHTML=`<div class="card hl"><div class="row">
   <div><div class="muted">CABO</div><div class="big">${fmt(r.s,1)}<small style="font-size:14px"> mm²</small></div></div>
   <div><div class="muted">DISJUNTOR</div><div class="big">${r.In}<small style="font-size:14px"> A</small></div></div></div>
   <div class="kv"><span>Corrente de projeto Ib</span><b>${fmt(r.Ib,2)} A</b></div>
-  <div class="kv"><span>Capacidade corrigida Iz</span><b>${fmt(r.Iz,1)} A</b></div>
-  <div class="kv"><span>Fator de correção</span><b>${fmt(r.fk,2)}</b></div>
+  <div class="kv"><span>Capacidade do cabo Iz</span><b>${fmt(r.Iz,1)} A</b></div>
+  <div class="kv"><span>Disjuntor máximo p/ este cabo</span><b>${r.Inmax} A</b></div>
+  <div class="kv"><span>Fator de correção</span><b>${fmt(r.fk,2)} (${r.ag} circ., ${F.temp} °C)</b></div>
   <div class="kv"><span>Queda de tensão</span><b class="${r.pct>3?'warn':'ok'}">${fmt(r.pct,2)} % (${fmt(r.dv,1)} V)</b></div>
-  <div class="kv"><span>Curva sugerida</span><b>C${F.poles==1&&F.pot<1500?' / B':''}</b></div>
-  <div style="margin-top:8px">${F.mol?'<span class="tag ok">DR 30 mA obrigatório</span>':'<span class="tag warn">DR 30 mA recomendado</span>'}<span class="tag ok">Ib ≤ In ≤ Iz</span></div>
-  <div style="margin-top:10px"><button class="btn cta" data-act="save">+ Salvar no quadro</button></div></div>`;
+  <div class="kv"><span>Curva sugerida</span><b>${F.cont?'C':'B / C'}</b></div>
+  <div style="margin-top:8px"><span class="tag ok">Ib ${fmt(r.Ib)} ≤ In ${r.In} ≤ Iz ${fmt(r.Iz)}</span>
+  ${F.mol?'<span class="tag ok">DR 30 mA obrigatório</span>':'<span class="tag warn">DR 30 mA recomendado</span>'}
+  ${F.excl?'<span class="tag ok">circuito exclusivo</span>':''}</div>
+  <div style="margin-top:10px"><button class="btn cta" data-act="save">+ Salvar no quadro</button></div></div>
+  <div class="card muted">Condutor de proteção (PE): ${r.s<=16?fmt(r.s,1):fmt(Math.max(16,r.s/2),1)} mm². Neutro do mesmo tamanho da fase em circuito monofásico.</div>`;
 }
 
+/* ---------- tela: quadro ---------- */
 function vQuadro(){
  const L=loads(),cs=S.it.filter(c=>c.k==='dj'||c.k==='smart');
  const max=Math.max(1,L.l.R,L.l.S,L.l.T),cls=L.imb<=10?'ok':L.imb<=20?'warn':'bad';
- const bar=(p,col)=>`<div class="bar" style="${p==='T'?'':''}"><i style="width:${L.l[p]/max*100}%;background:${col}"></i><span>${p} · ${fmt(L.l[p])} A</span></div>`;
- const mat=materials();
+ const bar=(p,col)=>`<div class="bar"><i style="width:${L.l[p]/max*100}%;background:${col}"></i><span>${p} · ${fmt(L.l[p])} A</span></div>`;
  $('#main').innerHTML=`
  <h2>Balanceamento de fases</h2>
  <div class="card">
@@ -120,7 +148,7 @@ function vQuadro(){
  ${cs.length?cs.map(c=>`<div class="card" data-act="edit" data-id="${c.id}"><div class="row" style="align-items:center"><div><b>${esc(c.nome)}</b><div class="muted">${c.pot?fmt(c.pot)+' W · ':''}${c.s?fmt(c.s)+' mm² · ':''}${c.In} A · ${c.poles}P</div></div>
   <div style="text-align:right;flex:none">${[...(c.fase||'')].map(p=>`<span class="ph ${p}"></span>`).join('')}<span class="muted">${c.fase||'—'}</span></div></div></div>`).join(''):'<div class="card muted">Nenhum circuito ainda. Calcule um e toque em “Salvar no quadro”.</div>'}
  <h2>Lista de materiais</h2>
- <div class="card">${mat||'<span class="muted">Vazia.</span>'}<p class="muted">Cabos com +10% de sobra, contando fase(s), neutro e terra por circuito.</p></div>`;
+ <div class="card">${materials()||'<span class="muted">Vazia.</span>'}<p class="muted">Cabos com +10% de sobra, contando fase(s), neutro e terra por circuito.</p></div>`;
 }
 function materials(){
  const cab={},dj={};let dr=0;
@@ -138,16 +166,18 @@ function materials(){
  return h;
 }
 
-/* montagem */
+/* ---------- tela: montagem ---------- */
+function modHTML(c){
+ const t=c.k==='dr'?'DR':c.k==='dps'?'DPS':'C'+c.In;
+ const sub=c.k==='dr'?c.In+'A':c.k==='dps'?c.In+'kA':c.k==='smart'?'📶':[...(c.fase||'')].map(p=>`<span class="ph ${p}" style="width:8px;height:8px"></span>`).join('');
+ return`<div class="mod ${c.k==='smart'?'smart':''}" data-id="${c.id}" style="width:${c.poles*PW+(c.poles-1)*GAP}px"><b>${t}</b>${sub}<div class="n">${esc(c.nome)}</div></div>`;
+}
 function vMont(){
  sync();
- const mod=(c)=>`<div class="mod ${c.k==='smart'?'smart':''}" data-id="${c.id}" style="width:${c.poles*34+(c.poles-1)*3}px">
-  <b>${c.k==='dr'?'DR':c.k==='dps'?'DPS':'C'+c.In}</b>${c.k==='dr'?c.In+'A':c.k==='dps'?c.In+'kA':c.k==='smart'?'📶':[...(c.fase||'')].map(p=>`<span class="ph ${p}" style="width:8px;height:8px"></span>`).join('')}<div class="n">${esc(c.nome)}</div></div>`;
- const fixed=['GERAL','DPS R','DPS S','DPS T','DPS N'].map((t,i)=>`<div class="mod fixed" style="width:${i?34:68}px"><b style="color:var(--ion);font-size:9px">${t}</b></div>`).join('');
  const L=loads();
  $('#main').innerHTML=`
- <div class="muted" style="margin-bottom:8px">Toque para editar. Segure e arraste para mover entre baias.</div>
- <div class="board" id="board">${S.bays.map((b,i)=>`<div class="bay" data-bay="${i}"><span class="bay-lbl">BAIA ${i+1}</span>${i==0?fixed:''}${b.map(id=>S.it.find(c=>c.id===id)).filter(Boolean).map(mod).join('')}</div>`).join('')}</div>
+ <div class="muted" style="margin-bottom:8px">Toque (ou clique) para editar. Segure e arraste para mudar de lugar, na mesma baia ou em outra.</div>
+ <div class="board" id="board">${S.bays.map((b,i)=>`<div class="bay" data-bay="${i}"><span class="bay-lbl">BAIA ${i+1} · ${poles(b)}/${CAP}P</span>${b.map(id=>S.it.find(c=>c.id===id)).filter(Boolean).map(modHTML).join('')}</div>`).join('')}</div>
  <div class="row"><button class="btn ghost" data-act="addbay">+ Baia</button><button class="btn" data-act="delbay">− Baia vazia</button></div>
  <h2>Painel</h2>
  <div class="card">${['R','S','T'].map(p=>`<div class="kv"><span><span class="ph ${p}"></span>Fase ${p}</span><b>${fmt(L.l[p])} A</b></div>`).join('')}
@@ -157,54 +187,125 @@ function vMont(){
  bindDrag();
 }
 function obs(){
- const o=[];
- S.it.filter(c=>c.k==='dj'||c.k==='smart').forEach(c=>{
-  if(c.ib&&c.ib>c.In)o.push(`<span class="bad">${esc(c.nome)}: ${fmt(c.ib)} A acima do disjuntor de ${c.In} A</span>`);
-  if(c.s&&c.Iz&&c.In>c.Iz)o.push(`<span class="bad">${esc(c.nome)}: disjuntor maior que a capacidade do cabo</span>`);
+ const o=[],cs=S.it.filter(c=>c.k==='dj'||c.k==='smart');
+ cs.forEach(c=>{
+  if(c.ib&&c.ib>c.In)o.push(`<span class="bad">${esc(c.nome)}: carga de ${fmt(c.ib)} A acima do disjuntor de ${c.In} A</span>`);
+  else if(c.ib&&c.cont&&c.In<c.ib*D.margemCont)o.push(`<span class="warn">${esc(c.nome)}: disjuntor de ${c.In} A quase no limite da carga (${fmt(c.ib)} A)</span>`);
+  if(c.s&&c.Iz&&c.In>c.Iz)o.push(`<span class="bad">${esc(c.nome)}: disjuntor de ${c.In} A acima da capacidade do cabo (${fmt(c.Iz)} A)</span>`);
+  if(!c.ib)o.push(`<span class="muted">${esc(c.nome)}: carga não informada, sem conferência</span>`);
  });
- if(!S.it.some(c=>c.k==='dr'))o.push('<span class="warn">Sem DR no quadro</span>');
- if(!S.it.some(c=>c.k==='dps'))o.push('<span class="warn">Sem DPS no quadro</span>');
+ if(cs.length&&!S.it.some(c=>c.k==='dr'))o.push('<span class="warn">Sem DR no quadro</span>');
+ if(cs.length&&!S.it.some(c=>c.k==='dps'))o.push('<span class="warn">Sem DPS no quadro</span>');
  return`<p class="muted" style="margin-top:8px">${o.length?o.join('<br>'):'<span class="ok">Sem alertas.</span>'}</p>`;
 }
+
+/* ---------- arrastar: mouse e toque ---------- */
+let noScroll=false;
+document.addEventListener('touchmove',e=>{if(noScroll)e.preventDefault()},{passive:false});
 function bindDrag(){
- let t,drag=null,sx,sy,moved=false;
  const board=$('#board');if(!board)return;
- board.querySelectorAll('.mod[data-id]').forEach(m=>{
-  m.addEventListener('pointerdown',e=>{
-   sx=e.clientX;sy=e.clientY;moved=false;clearTimeout(t);
-   t=setTimeout(()=>{start(m,e)},320);
-  });
-  m.addEventListener('pointermove',e=>{if(!drag&&Math.hypot(e.clientX-sx,e.clientY-sy)>8){clearTimeout(t);moved=true}});
-  m.addEventListener('pointerup',()=>{clearTimeout(t);if(!drag&&!moved)editSheet(m.dataset.id)});
-  m.addEventListener('pointercancel',()=>clearTimeout(t));
- });
- function start(m,e){
-  const r=m.getBoundingClientRect(),g=m.cloneNode(true);g.classList.add('dragg');g.style.width=r.width+'px';
-  document.body.appendChild(g);drag={id:m.dataset.id,g,dx:r.width/2};m.style.opacity=.3;
-  if(navigator.vibrate)navigator.vibrate(15);
-  try{m.setPointerCapture(e.pointerId)}catch(_){}
-  m.onpointermove=ev=>{if(!drag)return;g.style.left=ev.clientX-drag.dx+'px';g.style.top=ev.clientY-48+'px';
-   board.querySelectorAll('.bay').forEach(b=>b.classList.remove('over'));
-   const bay=bayAt(ev.clientX,ev.clientY);if(bay)bay.classList.add('over')};
-  m.onpointermove(e);
-  m.onpointerup=ev=>{if(!drag)return;const bay=bayAt(ev.clientX,ev.clientY);g.remove();
-   if(bay)moveTo(drag.id,+bay.dataset.bay,ev.clientX,bay);drag=null;vMont()};
+ let st=null,ind=null;
+ board.querySelectorAll('.mod[data-id]').forEach(m=>m.addEventListener('pointerdown',down));
+
+ function down(e){
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  const m=e.currentTarget;
+  st={id:m.dataset.id,el:m,sx:e.clientX,sy:e.clientY,pt:e.pointerType,pid:e.pointerId,on:false,tap:true};
+  m.addEventListener('pointermove',move);
+  m.addEventListener('pointerup',up);
+  m.addEventListener('pointercancel',up);
+  if(e.pointerType!=='mouse')st.timer=setTimeout(()=>{if(st)start(e.clientX,e.clientY)},300);
  }
- function bayAt(x,y){return[...board.querySelectorAll('.bay')].find(b=>{const r=b.getBoundingClientRect();return x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom})}
- function moveTo(id,bi,x,bay){
-  const used=S.bays[bi].filter(i=>i!==id).reduce((a,i)=>a+(S.it.find(c=>c.id===i)?.poles||0),0)+(bi==0?6:0),c=S.it.find(c=>c.id===id);
-  if(used+c.poles>CAP){toast('Baia cheia');return}
+ function start(x,y){
+  const m=st.el,r=m.getBoundingClientRect();
+  try{m.setPointerCapture(st.pid)}catch(_){}
+  const g=m.cloneNode(true);g.classList.add('dragg');
+  g.style.width=r.width+'px';g.style.height=r.height+'px';
+  document.body.appendChild(g);
+  ind=document.createElement('div');ind.className='ins';document.body.appendChild(ind);
+  st.g=g;st.ox=x-r.left;st.oy=y-r.top;st.on=true;st.tap=false;noScroll=true;
+  m.classList.add('held');
+  if(navigator.vibrate)try{navigator.vibrate(12)}catch(_){}
+  at(x,y);
+ }
+ function move(e){
+  if(!st)return;
+  const d=Math.hypot(e.clientX-st.sx,e.clientY-st.sy);
+  if(!st.on){
+   if(st.pt==='mouse'){if(d>5)start(e.clientX,e.clientY)}
+   else if(d>12){clearTimeout(st.timer);off(false)}
+   if(!st||!st.on)return;
+  }
+  e.preventDefault();
+  at(e.clientX,e.clientY);
+  const vh=innerHeight;
+  if(e.clientY<90)scrollBy(0,-12);else if(e.clientY>vh-110)scrollBy(0,12);
+ }
+ function up(e){
+  if(!st)return;
+  clearTimeout(st.timer);
+  const was=st.on,id=st.id,tap=st.tap;
+  if(was){const t=target(e.clientX,e.clientY);off(true);if(t)drop(id,t.bay,t.idx)}
+  else{off(false);if(tap)editSheet(id)}
+ }
+ function off(){
+  if(!st)return;
+  noScroll=false;
+  if(st.g)st.g.remove();
+  if(ind){ind.remove();ind=null}
+  st.el.classList.remove('held');
+  try{st.el.releasePointerCapture(st.pid)}catch(_){}
+  st.el.removeEventListener('pointermove',move);
+  st.el.removeEventListener('pointerup',up);
+  st.el.removeEventListener('pointercancel',up);
+  board.querySelectorAll('.bay').forEach(b=>b.classList.remove('over'));
+  st=null;
+ }
+ function target(x,y){
+  const bays=[...board.querySelectorAll('.bay')];
+  let bay=bays.find(b=>{const r=b.getBoundingClientRect();return y>=r.top&&y<=r.bottom&&x>=r.left-40&&x<=r.right+40});
+  if(!bay){ // fora: pega a baia mais próxima na vertical
+   let best=1e9;bays.forEach(b=>{const r=b.getBoundingClientRect(),d=y<r.top?r.top-y:y>r.bottom?y-r.bottom:0;if(d<best){best=d;bay=b}});
+   if(best>140)return null;
+  }
+  return{bay,idx:slot(bay,x,y)};
+ }
+ function slot(bay,x,y){
+  const list=[...bay.querySelectorAll('.mod[data-id]')].filter(m=>m.dataset.id!==st.id);
+  for(let i=0;i<list.length;i++){
+   const r=list[i].getBoundingClientRect();
+   if(y<r.top)return i;                       // linha acima
+   if(y<=r.bottom&&x<r.left+r.width/2)return i;
+  }
+  return list.length;
+ }
+ function at(x,y){
+  st.g.style.left=(x-st.ox)+'px';st.g.style.top=(y-st.oy)+'px';
+  board.querySelectorAll('.bay').forEach(b=>b.classList.remove('over'));
+  const t=target(x,y);
+  if(!t){ind.style.display='none';return}
+  t.bay.classList.add('over');
+  const list=[...t.bay.querySelectorAll('.mod[data-id]')].filter(m=>m.dataset.id!==st.id);
+  const br=t.bay.getBoundingClientRect();
+  ind.style.display='block';
+  if(!list.length){ind.style.left=(br.left+4)+'px';ind.style.top=(br.top+14)+'px';ind.style.height='96px'}
+  else if(t.idx<list.length){const r=list[t.idx].getBoundingClientRect();ind.style.left=(r.left-4)+'px';ind.style.top=r.top+'px';ind.style.height=r.height+'px'}
+  else{const r=list[list.length-1].getBoundingClientRect();ind.style.left=(r.right+1)+'px';ind.style.top=r.top+'px';ind.style.height=r.height+'px'}
+ }
+ function drop(id,bayEl,idx){
+  const bi=+bayEl.dataset.bay,c=S.it.find(c=>c.id===id);if(!c)return;
+  const rest=S.bays[bi].filter(i=>i!==id);
+  if(poles(rest)+c.poles>CAP){toast('Baia cheia ('+CAP+' polos)');return}
+  const order=[...bayEl.querySelectorAll('.mod[data-id]')].map(m=>m.dataset.id).filter(i=>i!==id);
+  rest.sort((a,b)=>order.indexOf(a)-order.indexOf(b));
   S.bays=S.bays.map(b=>b.filter(i=>i!==id));
-  const mods=[...bay.querySelectorAll('.mod[data-id]')].filter(m=>m.dataset.id!==id);
-  let pos=mods.findIndex(m=>{const r=m.getBoundingClientRect();return x<r.left+r.width/2});
-  const arr=S.bays[bi];const idsOrder=mods.map(m=>m.dataset.id);
-  const ordered=arr.slice().sort((a,b)=>idsOrder.indexOf(a)-idsOrder.indexOf(b));
-  if(pos<0)pos=ordered.length;ordered.splice(pos,0,id);S.bays[bi]=ordered;save();
+  S.bays[bi]=rest;
+  S.bays[bi].splice(Math.min(idx,rest.length),0,id);
+  save();vMont();
  }
- document.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
 }
 
-/* sheets */
+/* ---------- folhas ---------- */
 function sheet(h){const s=$('#sheet');s.innerHTML=`<div>${h}</div>`;s.hidden=false}
 function closeSheet(){$('#sheet').hidden=true}
 function editSheet(id){
@@ -214,7 +315,7 @@ function editSheet(id){
  <label>Nome do circuito</label><input id="e_nome" value="${esc(c.nome)}">
  <div class="row"><div><label>${c.k==='dps'?'kA':'Corrente (A)'}</label><input id="e_in" type="number" value="${c.In}"></div>
  ${isc?`<div><label>Carga (A)</label><input id="e_ib" type="number" step="0.1" value="${c.ib?Math.round(c.ib*10)/10:0}"></div>`:''}</div>
- <label>Polos</label>${seg('e_poles',[[1,'1P'],[2,'2P'],[3,'3P'],[4,'4P']].filter(x=>c.k==='dr'?x[0]>=2:c.k==='dps'?x[0]<=1||x[0]==4:x[0]<4),c.poles)}
+ <label>Polos</label>${seg('e_poles',[[1,'1P'],[2,'2P'],[3,'3P'],[4,'4P']].filter(x=>c.k==='dr'?x[0]>=2:c.k==='dps'?(x[0]==1||x[0]==4):x[0]<4),c.poles)}
  ${isc?`<label>Fase</label>${seg('e_fase',(c.poles==1?['R','S','T']:c.poles==2?pairs:['RST']).map(p=>[p,p]),c.fase)}`:''}
  <div class="row" style="margin-top:14px"><button class="btn cta" data-act="e_ok" data-id="${id}">Salvar</button><button class="btn ghost" data-act="e_dup" data-id="${id}">Duplicar</button><button class="btn bad" data-act="e_del" data-id="${id}">Excluir</button></div>
  <button class="btn ghost" style="width:100%;margin-top:8px" data-act="close">Fechar</button>`);
@@ -231,15 +332,28 @@ function addSheet(){
  <button class="btn ghost" style="width:100%;margin-top:14px" data-act="close">Fechar</button>`);
 }
 
+/* ---------- normas e ajustes ---------- */
 function vNormas(){
  $('#main').innerHTML=`<h2>NBR 5410</h2>${D.nbr.map(x=>`<div class="card"><b>${x.t}</b><div class="muted">${x.d}</div></div>`).join('')}
+ <h2>Referência rápida</h2><div class="card">${ref()}</div>
  <h2>NR-10 · desenergização</h2><div class="card">${D.nr10.map((t,i)=>`<label style="text-transform:none;letter-spacing:0;font:14px system-ui;color:var(--sand);display:flex;gap:10px;align-items:center"><input type="checkbox" style="width:22px;height:22px" data-nr="${i}" ${S.nr[i]?'checked':''}>${t}</label>`).join('')}<button class="btn ghost sm" data-act="nrreset" style="margin-top:8px">Limpar</button></div>
  <h2>Neoenergia Brasília</h2><div class="card">${D.categorias.map(c=>`<div class="kv"><span>${c.c}</span><b>${c.d}</b></div>`).join('')}<p class="muted">Conferir categoria e demanda no DIS-NOR-030 vigente.</p></div>`;
+}
+function ref(){
+ let h='<div class="kv"><span class="muted">Circuito exclusivo, B1, 30 °C, até 20 m</span><b class="muted">cabo · disj.</b></div>';
+ D.presets.filter(p=>p.cont&&p.poles<3).forEach(p=>{
+  [220,127].forEach(v=>{
+   const r=calc({pot:p.p,dist:15,poles:v==127?1:p.poles,volt:v,fp:p.fp,metodo:'B1',agrup:1,temp:30,min:p.min,cont:true,excl:true,minIn:p.minIn||0});
+   if(r.ok)h+=`<div class="kv"><span>${p.n} · ${v} V</span><b>${fmt(r.s,1)} mm² · ${r.In} A</b></div>`;
+  });
+ });
+ return h;
 }
 function vCfg(){
  $('#main').innerHTML=`<h2>Padrão da obra</h2><div class="card">${seg('padrao',[['neo','Neoenergia Brasília'],['outro','Outra distribuidora']],S.padrao)}
  <p class="muted">${S.padrao==='neo'?'Padrão de Brasília ativo.':'Padrão genérico (NBR 5410). Categorias de entrada da distribuidora não se aplicam.'}</p>
  <label>Tensão padrão do cálculo</label>${seg('cvolt',[[127,'127 V'],[220,'220 V']],S.volt)}</div>
+ <h2>Critério do disjuntor</h2><div class="card"><p class="muted">O app escolhe o menor disjuntor padrão acima da corrente de projeto, nunca igual a ela, e exige folga de ${Math.round((D.margemCont-1)*100)}% em carga contínua (chuveiro, wallbox, ar-condicionado, motor). Depois escolhe o cabo cuja capacidade corrigida seja maior ou igual ao disjuntor (Ib ≤ In ≤ Iz) e que fique dentro de ${D.limQueda}% de queda.</p></div>
  <h2>Fontes dos parâmetros</h2>${D.fontes.map(x=>`<div class="card"><b>${x.t}</b><div class="muted">${x.d}</div></div>`).join('')}
  <h2>Dados</h2><div class="card"><button class="btn bad" data-act="wipe">Apagar quadro e circuitos</button><p class="muted">Tudo fica só neste aparelho. Versão dos dados ${D.versao}.</p></div>`;
 }
@@ -249,15 +363,22 @@ document.addEventListener('click',e=>{
  const nb=e.target.closest('#nav button');if(nb)return setTab(nb.dataset.tab);
  const sb=e.target.closest('.seg button:not([data-act])');
  if(sb){const g=sb.parentElement.dataset.seg,v=sb.dataset.v;
-  if(g==='volt'){F.volt=+v;vCalc()}else if(g==='poles'){F.poles=+v;vCalc()}else if(g==='mol'){F.mol=v==='1';vCalc()}
-  else if(g==='padrao'){S.padrao=v;save();vCfg();hdr()}else if(g==='cvolt'){S.volt=+v;F.volt=+v;save();vCfg()}
-  else if(g==='ad_k'){AD.k=v;addSheet()}else if(g==='ad_p'){AD.poles=+v;addSheet()}
+  if(g==='volt'){F.volt=+v;vCalc()}
+  else if(g==='poles'){F.poles=+v;vCalc()}
+  else if(g==='mol'){F.mol=v==='1';vCalc()}
+  else if(g==='cont'){F.cont=v==='1';vCalc()}
+  else if(g==='excl'){F.excl=v==='1';vCalc()}
+  else if(g==='padrao'){S.padrao=v;save();vCfg();hdr()}
+  else if(g==='cvolt'){S.volt=+v;F.volt=+v;save();vCfg()}
+  else if(g==='ad_k'){AD.k=v;addSheet()}
+  else if(g==='ad_p'){AD.poles=+v;addSheet()}
   else sb.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===sb));
   return}
- const a=e.target.closest('[data-act]');
  if(e.target.id==='sheet')return closeSheet();
- if(!a)return;const act=a.dataset.act,id=a.dataset.id;
- if(act==='save'){const r=calc(F);if(!r.ok)return;addItem({nome:F.nome||'Circuito',poles:F.poles,In:r.In,ib:r.Ib,pot:F.pot,dist:F.dist,s:r.s,Iz:r.Iz,mol:F.mol});toast('Salvo no quadro')}
+ const a=e.target.closest('[data-act]');if(!a)return;
+ const act=a.dataset.act,id=a.dataset.id;
+ if(act==='save'){const r=calc(F);if(!r.ok)return toast('Corrija o cálculo antes');
+  addItem({nome:F.nome||'Circuito',poles:F.poles,In:r.In,ib:r.Ib,pot:F.pot,dist:F.dist,s:r.s,Iz:r.Iz,mol:F.mol,cont:F.cont});toast('Salvo no quadro')}
  else if(act==='balance'){balance();vQuadro();toast('Fases balanceadas')}
  else if(act==='edit')editSheet(id);
  else if(act==='close')closeSheet();
@@ -265,13 +386,14 @@ document.addEventListener('click',e=>{
   c.nome=$('#e_nome').value||c.nome;c.In=+$('#e_in').value||c.In;if($('#e_ib'))c.ib=+$('#e_ib').value||0;
   const g=n=>sh.querySelector(`[data-seg=${n}] .on`)?.dataset.v;
   if(g('e_poles'))c.poles=+g('e_poles');
-  if(c.k==='dj'||c.k==='smart'){const ok=c.poles==1?['R','S','T']:c.poles==2?pairs:['RST'];const want=g('e_fase');c.fase=ok.includes(want)?want:ok.includes(c.fase)?c.fase:lightest(c.poles)}
-  save();closeSheet();refresh()}
+  if(c.k==='dj'||c.k==='smart'){const ok=c.poles==1?['R','S','T']:c.poles==2?pairs:['RST'],w=g('e_fase');
+   c.fase=ok.includes(w)?w:ok.includes(c.fase)?c.fase:lightest(c.poles)}
+  sync();save();closeSheet();refresh()}
  else if(act==='e_dup'){const c=S.it.find(c=>c.id===id);addItem(Object.assign({},c,{id:undefined,nome:c.nome+' (cópia)'}));closeSheet();refresh()}
  else if(act==='e_del'){S.it=S.it.filter(c=>c.id!==id);sync();save();closeSheet();refresh()}
- else if(act==='add'){addSheet()}
- else if(act==='ad_add'){const am=+a.dataset.a;addItem({k:AD.k,poles:AD.poles,In:am,nome:AD.k==='dr'?'DR':AD.k==='dps'?'DPS':'Novo circuito'});closeSheet();vMont();toast('Adicionado')}
- else if(act==='size'){balance();vMont();toast('Quadro dimensionado')}
+ else if(act==='add')addSheet();
+ else if(act==='ad_add'){addItem({k:AD.k,poles:AD.poles,In:+a.dataset.a,nome:AD.k==='dr'?'DR geral':AD.k==='dps'?'DPS':'Novo circuito'});closeSheet();vMont();toast('Adicionado')}
+ else if(act==='size'){balance();organize();vMont();toast('Quadro dimensionado')}
  else if(act==='addbay'){S.bays.push([]);save();vMont()}
  else if(act==='delbay'){const i=S.bays.findIndex((b,i)=>i>0&&!b.length);if(i>0){S.bays.splice(i,1);save();vMont()}else toast('Nenhuma baia vazia')}
  else if(act==='nrreset'){S.nr={};save();vNormas()}
@@ -284,7 +406,9 @@ document.addEventListener('input',e=>{
  if(t.id==='f_metodo'){F.metodo=t.value;res()}
  if(t.id==='f_temp'){F.temp=+t.value;res()}
  if(t.id==='f_min'){F.min=+t.value;res()}
- if(t.id==='preset'&&t.value!==''){const p=D.presets[t.value];Object.assign(F,{nome:p.n,pot:p.p,fp:p.fp,min:p.min,mol:p.mol,volt:p.v,poles:p.poles});vCalc();$('#preset').value=t.value}
+ if(t.id==='preset'&&t.value!==''){const p=D.presets[t.value];
+  Object.assign(F,{nome:p.n,pot:p.p,fp:p.fp,min:p.min,mol:p.mol,volt:p.v,poles:p.poles,cont:!!p.cont,excl:!!p.excl,minIn:p.minIn||0});
+  vCalc();$('#preset').value=t.value}
  if(t.dataset.nr!==undefined){S.nr[t.dataset.nr]=t.checked;save()}
 });
 function hdr(){$('#std').textContent=S.padrao==='neo'?'NEOENERGIA DF':'PADRÃO GENÉRICO'}
