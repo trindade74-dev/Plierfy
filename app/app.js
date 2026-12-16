@@ -12,6 +12,10 @@ let F={nome:'Chuveiro 5500 W',pot:5500,dist:15,poles:2,volt:220,fp:1,metodo:'B1'
 
 /* ---------- cálculo (NBR 5410: Ib <= In <= Iz) ---------- */
 function std(i){return D.breakers.find(b=>b>=i)}
+// resistência do condutor na temperatura de operação, em Ω/m
+function rOhmM(s){const r0=D.r0&&D.r0[s];
+ if(!r0)return D.rho/s;
+ return r0*(1+D.alfa20*(D.topPVC-20))/1000;}
 function pickIn(Ib,cont,minIn){
  // nunca igual à corrente de projeto; carga contínua ganha margem
  const alvo=Ib*(cont?D.margemCont:1);
@@ -32,7 +36,7 @@ function calc(f){
   if(s<f.min)continue;
   const Iz=i*fk;
   if(In>Iz)continue;                         // o disjuntor tem de proteger o cabo
-  const k=n==3?Math.sqrt(3):2,dv=k*D.rho*f.dist*Ib/s,pct=dv/f.volt*100;
+  const k=n==3?Math.sqrt(3):2,dv=k*rOhmM(s)*f.dist*Ib,pct=dv/f.volt*100;
   if(pct>D.limQueda)continue;
   const Inmax=D.breakers.filter(b=>b<=Iz).pop()||0;
   return{ok:true,Ib,In,s,Iz,pct,dv,fk,Inmax,ag};

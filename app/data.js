@@ -1,7 +1,12 @@
 // Dados de referência. CONFERIR com a sua cópia da NBR 5410 (ABNT) antes de usar em obra.
 window.DATA={
- versao:"0.1",
- rho:0.0206, // Ω·mm²/m, cobre a 70 °C (cálculo resistivo, sem reatância)
+ versao:"0.2",
+ rho:0.0206, // Ω·mm²/m, cobre a 70 °C (usado só se faltar R0 da seção)
+ // Resistência CC a 20 °C (Ω/km) do condutor de cobre encordoado, por seção.
+ // Fonte: tabela de resistência de condutores (IEC 60228 / NBR NM 280).
+ r0:{1.5:12.1,2.5:7.41,4:4.61,6:3.08,10:1.83,16:1.15,25:0.727,35:0.524,50:0.386,70:0.268,95:0.193},
+ alfa20:0.00393, // coeficiente de temperatura do cobre (1/°C)
+ topPVC:70,      // temperatura máxima do condutor com isolação PVC (°C)
  limQueda:4, // % queda máx. circuito terminal (NBR 5410, 6.2.7)
  breakers:[6,10,16,20,25,32,40,50,63,70,80,100,125],
  // Margem sobre Ib para carga contínua (chuveiro, wallbox, ar-cond., motor).
@@ -11,7 +16,7 @@ window.DATA={
  // Capacidade de condução (A), cobre, PVC 70 °C. NBR 5410 tab. 36. B1 = eletroduto em parede; C = cabos sobre parede/embutido.
  amp:{
   B1:{2:[[1.5,17.5],[2.5,24],[4,32],[6,41],[10,57],[16,76],[25,101],[35,125],[50,151],[70,192],[95,232]],
-      3:[[1.5,15.5],[2.5,21],[4,28],[6,36],[10,50],[16,68],[25,89],[35,111],[50,134],[70,171],[95,207]]},
+      3:[[1.5,15.5],[2.5,21],[4,28],[6,36],[10,50],[16,68],[25,89],[35,110],[50,134],[70,171],[95,207]]},
   C: {2:[[1.5,19.5],[2.5,27],[4,36],[6,46],[10,63],[16,85],[25,112],[35,138],[50,168],[70,213],[95,258]],
       3:[[1.5,17.5],[2.5,24],[4,32],[6,41],[10,57],[16,76],[25,96],[35,119],[50,144],[70,184],[95,223]]}
  },
@@ -40,7 +45,8 @@ window.DATA={
  ],
 
  fontes:[
-  {t:"Tabelas de condução e queda de tensão",d:"Transcritas do guia de cabos de baixa tensão Prysmian (Rev. 9, base NBR 5410). Conferir com a norma."},
+  {t:"Capacidade de condução de corrente",d:"Tabela 36 da NBR 5410 (cobre, PVC 70 °C), métodos B1 e C. Conferida contra o guia de baixa tensão da Prysmian (Rev. 9)."},
+  {t:"Queda de tensão",d:"Resistência CC do condutor de cobre a 20 °C (IEC 60228 / NBR NM 280), corrigida para 70 °C. Sem reatância: para seções até 16 mm² a diferença é desprezível."},
   {t:"Padrão Neoenergia Brasília",d:"DIS-NOR-030 REV 05 e NDB-PTC-003. Categorias de atendimento abaixo, conferir na norma vigente."},
   {t:"NR-10",d:"Resumo próprio do procedimento de desenergização (item 10.5). Texto oficial no site do Ministério do Trabalho."},
   {t:"Aviso",d:"A NBR 5410 é protegida pela ABNT e não tem repositório aberto. Os valores do app são para consulta rápida; a responsabilidade técnica é de quem executa."}
