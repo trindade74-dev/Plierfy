@@ -28,13 +28,19 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 - Conferências feitas: 7500 W 220 V dá 6 mm² e 40 A; wallbox 7,4 kW 220 V dá 6 mm² e 40 A; 5500 W 127 V dá 10 mm² e 50 A.
 - Ao mexer em `tabelas.js`, conferir contra a NBR 5410 ou o guia Prysmian. Um valor de B1 35 mm² já esteve errado (o certo é 110 A).
 
-## Montagem (arrastar e soltar)
+## Montagem (SVG)
 
-Baias de 12 polos. Arrasto por pointer events: toque segura 300 ms, mouse usa limiar de 5 px. Clone visual `.dragg`, barra de inserção `.ins`. Não renomear `.dragg` para `.ghost` (colide com `.btn.ghost`).
+- Desenhada em SVG (`boardSVG`, `modSVG`). 1 módulo DIN = 36 px (1 px = 0,5 mm). Cada baia é uma linha única de até `S.cap` módulos (12/18/24/30, padrão 30).
+- Estado: `S.bays` (ordem dos módulos), `S.pentes` (`{fases:'R'|'RS'|'RST', bay, start, len}`), `S.wires` (`{a, b, cor, s}`), `S.zoom`.
+- Bornes: `id|t|polo` (entrada), `id|b|polo` (saída), `IN|R..PE` (entrada de energia), `BAR|N` e `BAR|PE` (barramentos embaixo).
+- `route()` roteia os cabos só pelas calhas entre baias e pelos canais laterais, com pista própria por trecho (coloração de intervalos). Cabo nunca passa por cima de módulo. A altura das calhas cresce com o número de cabos.
+- Arrastar: segurar 300 ms no toque, 5 px no mouse. Disjuntores mudam de posição e de baia; pentes encaixam no módulo mais próximo.
+- "Criar conexão": toca ponto A, depois ponto B. A cor é sugerida pelo borne (azul N, verde PE, R preto, S vermelho, T branco).
+- `obs()` confere cores e ligações (NBR 5410, 6.1.5.3), curto entre fases, seção do cabo contra o disjuntor (cobre PVC B1), DPS no PE e no mínimo 4 mm², fases do pente contra o cadastro.
 
 ## Cache e PWA
 
-Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v5` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
+Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v6` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
 
 ## Convenções
 

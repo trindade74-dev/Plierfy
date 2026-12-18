@@ -1,5 +1,5 @@
 // Service worker único do Plierfy, escopo "/". Cobre a página inicial e o app.
-const V='plierfy-v5';
+const V='plierfy-v6';
 const FILES=['/','/index.html','/manifest.webmanifest',
  '/app/','/app/index.html','/app/styles.css','/app/tabelas.js','/app/data.js','/app/calc.js','/app/app.js',
  '/app/icons/icon-192.png','/app/icons/icon-512.png'];

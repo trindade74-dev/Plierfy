@@ -1,10 +1,10 @@
 (()=>{
-const D=window.DATA,CAP=12,PW=34,GAP=3,KEY='eletrica.v1';
+const D=window.DATA,KEY='eletrica.v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=(n,d=1)=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:d,minimumFractionDigits:0});
 let S=load();
-function load(){const def={padrao:'neo',volt:220,it:[],bays:[[]],seq:1,nr:{}};try{return Object.assign(def,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){return def}}
+function load(){const def={padrao:'neo',volt:220,it:[],bays:[[]],seq:1,nr:{},cap:30,pentes:[],wires:[],zoom:0};try{return Object.assign(def,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){return def}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
 let tab='calc';
@@ -36,16 +36,21 @@ function organize(){
  const ord={dps:0,dr:1,dj:2,smart:2};
  const all=S.it.slice().sort((a,b)=>(ord[a.k]-ord[b.k])||String(a.fase||'').localeCompare(String(b.fase||''))||a.nome.localeCompare(b.nome));
  S.bays=[[]];let used=0;
- all.forEach(c=>{if(used+c.poles>CAP){S.bays.push([]);used=0}S.bays[S.bays.length-1].push(c.id);used+=c.poles});
+ all.forEach(c=>{if(used+c.poles>S.cap){S.bays.push([]);used=0}S.bays[S.bays.length-1].push(c.id);used+=c.poles});
  save();
 }
 function sync(){const ids=new Set(S.it.map(c=>c.id));
  S.bays=(S.bays&&S.bays.length?S.bays:[[]]).map(b=>b.filter(i=>ids.has(i)));
  const placed=new Set(S.bays.flat());
  S.it.forEach(c=>{if(!placed.has(c.id)){
-  let bi=S.bays.findIndex(b=>poles(b)+c.poles<=CAP);
+  let bi=S.bays.findIndex(b=>poles(b)+c.poles<=S.cap);
   if(bi<0){S.bays.push([]);bi=S.bays.length-1}
   S.bays[bi].push(c.id)}});
+ // baia acima da capacidade: o excedente desce para a baia seguinte
+ for(let i=0;i<S.bays.length;i++)while(poles(S.bays[i])>S.cap&&S.bays[i].length>1){const id=S.bays[i].pop();if(!S.bays[i+1])S.bays.push([]);S.bays[i+1].unshift(id)}
+ const ok=r=>{const [a,s,p]=r.split('|');if(a==='IN')return ENT.includes(s);if(a==='BAR')return s==='N'||s==='PE';const c=S.it.find(c=>c.id===a);return!!c&&+p<c.poles};
+ S.wires=S.wires.filter(w=>ok(w.a)&&ok(w.b));
+ S.pentes.forEach(p=>{p.bay=Math.max(0,Math.min(p.bay,S.bays.length-1));p.len=Math.min(p.len,S.cap);p.start=Math.max(0,Math.min(p.start,S.cap-p.len))});
 }
 function poles(bay){return bay.reduce((a,i)=>a+(S.it.find(c=>c.id===i)?.poles||0),0)}
 function addItem(o){const c=Object.assign({id:'c'+(S.seq++),k:'dj',nome:'Circuito',poles:1,In:20,ib:0,fase:null},o);
@@ -53,7 +58,7 @@ function addItem(o){const c=Object.assign({id:'c'+(S.seq++),k:'dj',nome:'Circuit
  S.it.push(c);sync();save();return c}
 
 /* ---------- navegação ---------- */
-function setTab(t){tab=t;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));({calc:vCalc,quadro:vQuadro,mont:vMont,normas:vNormas,cfg:vCfg})[t]();window.scrollTo(0,0)}
+function setTab(t){tab=t;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));$('#main').classList.toggle('wide',t==='mont');({calc:vCalc,quadro:vQuadro,mont:vMont,normas:vNormas,cfg:vCfg})[t]();window.scrollTo(0,0)}
 function seg(name,opts,val){return`<div class="seg" data-seg="${name}">${opts.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(val)?'on':''}">${l}</button>`).join('')}</div>`}
 
 /* ---------- tela: calcular ---------- */
@@ -155,147 +160,327 @@ function materials(){
  Object.keys(cab).sort((a,b)=>a-b).forEach(s=>h+=`<div class="kv"><span>Cabo ${fmt(s)} mm²</span><b>${Math.ceil(cab[s]*1.1)} m</b></div>`);
  Object.keys(dj).forEach(k=>h+=`<div class="kv"><span>${k}</span><b>${dj[k]} un</b></div>`);
  if(dr)h+=`<div class="kv"><span>Circuitos que exigem DR 30 mA</span><b>${dr}</b></div>`;
+ const pc={};S.pentes.forEach(p=>{const k=`Pente ${['','mono','bi','tri'][p.fases.length]}fásico ${p.len} módulos`;pc[k]=(pc[k]||0)+1});
+ Object.keys(pc).forEach(k=>h+=`<div class="kv"><span>${k}</span><b>${pc[k]} un</b></div>`);
+ if(S.wires.length){sync();const cb={},tt={};route().ws.forEach(o=>{const w=o.w,k=`Cabo interno ${fmt(w.s)} mm² ${CORN[w.cor].toLowerCase()}`;cb[k]=(cb[k]||0)+o.len*.5/1000+.15;tt[w.s]=(tt[w.s]||0)+2});
+  Object.keys(cb).sort().forEach(k=>h+=`<div class="kv"><span>${k}</span><b>${fmt(cb[k]*1.2)} m</b></div>`);
+  Object.keys(tt).sort((a,b)=>a-b).forEach(s=>h+=`<div class="kv"><span>Terminal tubular ${fmt(s)} mm²</span><b>${tt[s]} un</b></div>`)}
  return h;
 }
 
 /* ---------- tela: montagem ---------- */
-function modHTML(c){
- const t=c.k==='dr'?'DR':c.k==='dps'?'DPS':'C'+c.In;
- const sub=c.k==='dr'?c.In+'A':c.k==='dps'?c.In+'kA':c.k==='smart'?'📶':[...(c.fase||'')].map(p=>`<span class="ph ${p}" style="width:8px;height:8px"></span>`).join('');
- return`<div class="mod ${c.k==='smart'?'smart':''}" data-id="${c.id}" style="width:${c.poles*PW+(c.poles-1)*GAP}px"><b>${t}</b>${sub}<div class="n">${esc(c.nome)}</div></div>`;
+// Escala: 1 módulo DIN (18 mm) = 36 px, então 1 px = 0,5 mm.
+const MW=36,MH=128,TS=8,PB=18,GP=12,EH=40,HS=16;
+const COR={preto:'#151515',vermelho:'#e0352f',branco:'#f3f3f3',azul:'#3ab4ff',verde:'#43cf3a'};
+const CORN={preto:'Preto',vermelho:'Vermelho',branco:'Branco',azul:'Azul',verde:'Verde'};
+const FCOR={R:'preto',S:'vermelho',T:'branco'};
+const PHC={R:'#151515',S:'#e0352f',T:'#f3f3f3'};
+const ENT=['R','S','T','N','PE'];
+const SEC=[1.5,2.5,4,6,10,16,25,35,50];
+const NS='http://www.w3.org/2000/svg';
+let M={mode:'move',cor:'preto',a:null};
+const item=id=>S.it.find(c=>c.id===id);
+const penteFase=(p,j)=>p.fases[(j-p.start)%p.fases.length];
+const normF=s=>s.length===2?(pairs.find(q=>q.includes(s[0])&&q.includes(s[1]))||s):s.length===3?'RST':s;
+const wireW=s=>1.6+Math.sqrt(s||2.5)*.9;
+const AMP=()=>window.ENG.ampacidade('COBRE','PVC','B1',2);
+
+// papel elétrico de cada borne: F (fase), N (neutro), PE (terra), any
+function termRole(r){
+ const [a,s,p]=r.split('|');
+ if(a==='IN')return{role:s==='N'?'N':s==='PE'?'PE':'F',ph:'RST'.includes(s)?s:null,nome:'Entrada '+s};
+ if(a==='BAR')return{role:s,nome:s==='N'?'Barramento N':'Barramento PE'};
+ const c=item(a);if(!c)return null;const i=+p,lado=s==='t'?' (entrada)':' (saída)';
+ if(c.k==='dps')return{role:s==='b'?'PE':'any',nome:c.nome+lado,c};
+ if(c.k==='dr')return{role:i===c.poles-1?'N':'F',ph:c.poles===4&&i<3?'RST'[i]:null,nome:c.nome+lado,c};
+ return{role:'F',ph:c.fase&&c.fase.length===c.poles?c.fase[i]:null,nome:c.nome+lado,c};
 }
+
+// disjuntores inteiros embaixo de um pente, com a fase que cada polo recebe
+function sobPente(p){const r=[];let x=0;
+ for(const id of S.bays[p.bay]||[]){const c=item(id);if(!c)continue;const a=x;x+=c.poles;
+  if((c.k==='dj'||c.k==='smart')&&a>=p.start&&x<=p.start+p.len)r.push({c,ph:Array.from({length:c.poles},(_,k)=>penteFase(p,a+k))})}
+ return r}
+
+/* Roteamento: cabo só anda nas calhas horizontais entre baias e nos canais
+   laterais. Nunca passa por cima de módulo. Cada trecho ganha uma pista
+   própria (coloração de intervalos), então cabos não se sobrepõem. */
+function route(){
+ const n=S.bays.length,cap=S.cap,BW=cap*MW,pos={};
+ S.bays.forEach((b,bi)=>{let x=0;b.forEach(id=>{const c=item(id);if(!c)return;pos[id]={bi,x,c};x+=c.poles*MW})});
+ const hasP=S.bays.map((_,i)=>S.pentes.some(p=>p.bay===i));
+ const end=r=>{const [a,s,p]=r.split('|');
+  if(a==='IN')return{r,x:14+ENT.indexOf(s)*28,g:0,up:false,inn:true};
+  if(a==='BAR')return{r,x:null,g:n,up:true,bar:s};
+  const q=pos[a];if(!q)return null;const x=q.x+(+p)*MW+MW/2;
+  return s==='t'?{r,x,g:q.bi,up:true}:{r,x,g:q.bi+1,up:false}};
+ const ws=[];
+ S.wires.forEach(w=>{const A=end(w.a),B=end(w.b);if(A&&B)ws.push({w,A,B})});
+ // mais de um cabo no mesmo borne: afasta um pouco
+ const cnt={},kk={};
+ ws.forEach(o=>[o.A,o.B].forEach(e=>{if(!e.bar)cnt[e.r]=(cnt[e.r]||0)+1}));
+ ws.forEach(o=>[o.A,o.B].forEach(e=>{if(e.bar)return;const i=kk[e.r]=(kk[e.r]||0)+1;e.x+=(i-1-(cnt[e.r]-1)/2)*5}));
+ // barramentos lado a lado, embaixo
+ const holes={N:[],PE:[]};
+ for(let x=12;x<=BW/2-22;x+=HS)holes.N.push(x);
+ for(let x=BW/2+22;x<=BW-12;x+=HS)holes.PE.push(x);
+ const mid={N:BW/4,PE:BW*3/4},ex=e=>e.bar?mid[e.bar]:e.x;
+ ws.forEach(o=>{o.same=o.A.g===o.B.g;o.side=(ex(o.A)+ex(o.B))/2<BW/2?'L':'R'});
+ // furo do barramento mais perto de onde o cabo chega
+ const used={N:new Map(),PE:new Map()},be=[];
+ ws.forEach(o=>[['A','B'],['B','A']].forEach(([m,t])=>{if(o[m].bar)be.push({e:o[m],tg:o.same?ex(o[t]):(o.side==='L'?0:BW)})}));
+ be.sort((a,b)=>a.tg-b.tg).forEach(({e,tg})=>{const u=used[e.bar];let best=holes[e.bar][0]||0,bd=1e12;
+  for(const h of holes[e.bar]){const d=Math.abs(h-tg)+(u.get(h)||0)*1e6;if(d<bd){bd=d;best=h}}
+  e.x=best;u.set(best,(u.get(best)||0)+1)});
+ // trechos horizontais por calha
+ const G=Array.from({length:n+1},()=>[]);
+ ws.forEach(o=>{
+  if(o.same){o.sa={x1:Math.min(o.A.x,o.B.x),x2:Math.max(o.A.x,o.B.x)};G[o.A.g].push(o.sa)}
+  else{const e=o.side==='L'?-1:BW+1;
+   o.sa={x1:Math.min(o.A.x,e),x2:Math.max(o.A.x,e)};o.sb={x1:Math.min(o.B.x,e),x2:Math.max(o.B.x,e)};
+   G[o.A.g].push(o.sa);G[o.B.g].push(o.sb)}});
+ const pistas=(segs)=>{const tr=[];segs.slice().sort((p,q)=>p.x1-q.x1||p.x2-q.x2).forEach(s=>{let t=tr.findIndex(e=>e<s.x1-6);if(t<0){t=tr.length;tr.push(0)}tr[t]=s.x2;s.t=t});return tr.length};
+ const nt=G.map(pistas);
+ // altura das calhas e posição das baias
+ let y=EH;const gut=[],bays=[];
+ for(let g=0;g<=n;g++){const top=y;y+=GP;const lane=y;y+=Math.max(1,nt[g])*TS+GP;gut.push({top,lane,n:nt[g]});
+  if(g<n){if(hasP[g])y+=PB;bays.push({y});y+=MH}}
+ const barY=y+4,H=barY+22+22;
+ const ly=(g,t)=>gut[g].lane+t*TS+TS/2;
+ const ty=e=>e.inn?EH-14:e.bar?barY+11:e.up?bays[e.g].y+14:bays[e.g-1].y+MH-14;
+ // canais laterais
+ const V={L:[],R:[]};
+ ws.forEach(o=>{if(o.same)return;const a=ly(o.A.g,o.sa.t),b=ly(o.B.g,o.sb.t);o.v={x1:Math.min(a,b),x2:Math.max(a,b)};V[o.side].push(o.v)});
+ const nL=pistas(V.L),nR=pistas(V.R),LW=16+nL*TS,RW=16+nR*TS;
+ ws.forEach(o=>{const ya=ty(o.A),yb=ty(o.B);let pts;
+  if(o.same){const l=ly(o.A.g,o.sa.t);pts=[[o.A.x,ya],[o.A.x,l],[o.B.x,l],[o.B.x,yb]]}
+  else{const la=ly(o.A.g,o.sa.t),lb=ly(o.B.g,o.sb.t),x=o.side==='L'?-(10+o.v.t*TS):BW+10+o.v.t*TS;
+   pts=[[o.A.x,ya],[o.A.x,la],[x,la],[x,lb],[o.B.x,lb],[o.B.x,yb]]}
+  o.d=rp(pts,5);o.len=pts.reduce((s,p,i)=>i?s+Math.abs(p[0]-pts[i-1][0])+Math.abs(p[1]-pts[i-1][1]):0,0)});
+ return{n,cap,BW,pos,bays,gut,barY,holes,ws,LW,RW,W:LW+BW+RW,H};
+}
+// polilinha ortogonal com cantos arredondados
+function rp(p,r){p=p.filter((q,i)=>!i||q[0]!==p[i-1][0]||q[1]!==p[i-1][1]);
+ const f=v=>Math.round(v*10)/10;let d=`M${f(p[0][0])},${f(p[0][1])}`;
+ for(let i=1;i<p.length-1;i++){const [x0,y0]=p[i-1],[x1,y1]=p[i],[x2,y2]=p[i+1];
+  const l1=Math.hypot(x1-x0,y1-y0),l2=Math.hypot(x2-x1,y2-y1),q=Math.min(r,l1/2,l2/2);
+  d+=`L${f(x1-(x1-x0)/l1*q)},${f(y1-(y1-y0)/l1*q)}Q${f(x1)},${f(y1)} ${f(x1+(x2-x1)/l2*q)},${f(y1+(y2-y1)/l2*q)}`}
+ const z=p[p.length-1];return d+`L${f(z[0])},${f(z[1])}`}
+
+function modSVG(c,x,y){
+ const w=c.poles*MW-3,k=c.k,o=[];
+ o.push(`<g class="mod" data-id="${c.id}" data-x="${x+1.5}" data-y="${y}" transform="translate(${x+1.5},${y})">`);
+ o.push(`<rect x="2" y="3" width="${w}" height="${MH}" rx="5" fill="rgba(0,0,0,.3)"/>`);
+ o.push(`<rect width="${w}" height="${MH}" rx="5" fill="${k==='dps'?'#e9ecef':'#f6f7f9'}" stroke="${k==='smart'?'#fc6e20':'#b7bcc5'}" stroke-width="${k==='smart'?2:1}"/>`);
+ o.push(`<rect x="3" y="27" width="${w-6}" height="${MH-54}" rx="3" fill="#eceef2"/>`);
+ for(let p=0;p<c.poles;p++){const cx=p*MW+MW/2-1.5;
+  [[4,14],[MH-24,MH-14]].forEach(([ry,cy])=>o.push(`<rect x="${cx-12}" y="${ry}" width="24" height="20" rx="3" fill="#dde1e6" stroke="#c3c8cf"/><circle cx="${cx}" cy="${cy}" r="6.5" fill="url(#scr)" stroke="#7d848e"/><path d="M${cx-3.5} ${cy}h7M${cx} ${cy-3.5}v7" stroke="#6b727c" stroke-width="1.2"/>`))}
+ const t=k==='dr'?'DR':k==='dps'?'DPS':'C'+c.In;
+ const sub=k==='dr'?`${c.In}A 30mA`:k==='dps'?`${c.In} kA`:c.nome,mx=Math.max(4,Math.floor(w/4.6));
+ o.push(`<text x="${w/2}" y="40" text-anchor="middle" font-size="10" font-weight="700" fill="#1c3f8f">${t}</text>`);
+ o.push(`<text x="${w/2}" y="50" text-anchor="middle" font-size="7" fill="#4b5260">${esc(sub.length>mx?sub.slice(0,mx-1)+'…':sub)}</text>`);
+ if((k==='dj'||k==='smart')&&c.fase)[...c.fase].forEach((f,p)=>o.push(`<circle cx="${p*MW+MW/2-1.5}" cy="58" r="3.5" fill="${PHC[f]}" stroke="#666" stroke-width=".6"/>`));
+ if(k==='dj'||k==='smart'){
+  o.push(`<rect x="5" y="66" width="${w-10}" height="32" rx="3" fill="#2b5fb5" stroke="#1d4588"/><rect x="7" y="68" width="${w-14}" height="9" rx="2" fill="#5a88d6"/>`);
+  for(let p=1;p<c.poles;p++)o.push(`<line x1="${p*MW-1.5}" y1="78" x2="${p*MW-1.5}" y2="96" stroke="#1d4588"/>`);
+  if(k==='smart')o.push(`<path d="M${w-13} 33a6 6 0 0 1 8 0M${w-11.5} 35.5a3 3 0 0 1 5 0" stroke="#fc6e20" fill="none" stroke-width="1.3"/>`)}
+ if(k==='dr'){
+  o.push(`<rect x="6" y="66" width="13" height="13" rx="2" fill="#2b5fb5"/><text x="12.5" y="75.5" text-anchor="middle" font-size="7" fill="#fff">T</text>`);
+  o.push(`<rect x="${w/2}" y="66" width="${w/2-6}" height="32" rx="3" fill="#2b5fb5" stroke="#1d4588"/><rect x="${w/2+2}" y="68" width="${w/2-10}" height="9" rx="2" fill="#5a88d6"/>`);
+  o.push(`<text x="${(c.poles-1)*MW+MW/2-1.5}" y="32" text-anchor="middle" font-size="7" font-weight="700" fill="#2b9be0">N</text>`)}
+ if(k==='dps')o.push(`<rect x="${w/2-8}" y="64" width="16" height="11" rx="2" fill="#3bbf55" stroke="#2a8a3d"/><text x="${w/2}" y="${MH-30}" text-anchor="middle" font-size="7" fill="#2a8a3d">PE</text>`);
+ o.push('</g>');return o.join('');
+}
+
+function boardSVG(R){
+ const {BW,LW,W,H}=R,o=[];
+ o.push(`<svg id="board" xmlns="${NS}" viewBox="0 0 ${W} ${H}"><defs>
+ <pattern id="gr" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" fill="none" stroke="rgba(255,255,255,.09)"/></pattern>
+ <pattern id="rl" width="30" height="26" patternUnits="userSpaceOnUse"><rect x="7" y="9" width="16" height="8" rx="4" fill="#959ca8"/></pattern>
+ <radialGradient id="scr" cx=".4" cy=".35"><stop offset="0" stop-color="#f4f6f8"/><stop offset="1" stop-color="#9aa1ab"/></radialGradient></defs>
+ <rect width="${W}" height="${H}" fill="#1a4a9e"/><rect width="${W}" height="${H}" fill="url(#gr)"/>
+ <g id="cg" transform="translate(${LW},0)">`);
+ // entrada de energia
+ o.push(`<text x="${14+5*28}" y="${EH-10}" font-size="9" fill="#cfe0ff">ENTRADA</text>`);
+ ENT.forEach((s,i)=>{const x=14+i*28,c={R:PHC.R,S:PHC.S,T:PHC.T,N:COR.azul,PE:COR.verde}[s];
+  o.push(`<rect x="${x-11}" y="${EH-26}" width="22" height="22" rx="3" fill="#e9ecef" stroke="#aab0b8"/><rect x="${x-11}" y="${EH-26}" width="22" height="4" rx="1" fill="${c}"/><circle cx="${x}" cy="${EH-14}" r="5.5" fill="url(#scr)" stroke="#7d848e"/><text x="${x}" y="${EH-29}" text-anchor="middle" font-size="8" font-weight="700" fill="#fff">${s}</text>`)});
+ // trilhos DIN e vagas livres
+ R.bays.forEach((b,i)=>{const u=poles(S.bays[i]);
+  o.push(`<rect x="-4" y="${b.y+MH/2-13}" width="${BW+8}" height="26" rx="2" fill="#c7cbd2" stroke="#9097a2"/><rect x="-4" y="${b.y+MH/2-13}" width="${BW+8}" height="26" fill="url(#rl)"/>`);
+  for(let j=u;j<R.cap;j++)o.push(`<rect x="${j*MW+3}" y="${b.y+3}" width="${MW-6}" height="${MH-6}" rx="4" fill="none" stroke="rgba(255,255,255,.16)" stroke-dasharray="3 4"/>`);
+  o.push(`<text x="${BW-4}" y="${b.y+MH/2+4}" text-anchor="end" font-size="9" font-weight="700" fill="#3a4250">BAIA ${i+1} · ${u}/${R.cap}</text>`)});
+ // módulos
+ for(const id in R.pos){const q=R.pos[id];o.push(modSVG(q.c,q.x,R.bays[q.bi].y))}
+ // pentes
+ S.pentes.forEach(p=>{const b=R.bays[p.bay];if(!b)return;const x=p.start*MW,y=b.y-PB+1;
+  o.push(`<g class="pente" data-pid="${p.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})">`);
+  for(let j=0;j<p.len;j++){const cx=j*MW+MW/2;o.push(`<line x1="${cx}" y1="8" x2="${cx}" y2="${PB+6}" stroke="#a0662f" stroke-width="5"/><line x1="${cx}" y1="8" x2="${cx}" y2="${PB+6}" stroke="${PHC[penteFase(p,p.start+j)]}" stroke-width="2.6"/>`)}
+  o.push(`<rect x="2" y="0" width="${p.len*MW-4}" height="10" rx="3" fill="#e7dcc0" stroke="#9c8a5f"/><text x="6" y="8" font-size="7" font-weight="700" fill="#5b4b2a">PENTE ${p.fases.length}F · ${p.fases}</text></g>`)});
+ // barramentos de neutro e terra
+ const by=R.barY,half=BW/2-10;
+ o.push(`<rect x="0" y="${by}" width="${half}" height="22" rx="4" fill="#2b9be0" stroke="#1b6aa3"/>${R.holes.N.map(x=>`<circle cx="${x}" cy="${by+11}" r="3.6" fill="#0d2d4d"/>`).join('')}<text x="2" y="${by+36}" font-size="9" font-weight="700" fill="#bfe4ff">BARRAMENTO N (NEUTRO)</text>`);
+ o.push(`<rect x="${BW/2+10}" y="${by}" width="${half}" height="22" rx="4" fill="#39b84a" stroke="#257a31"/>${R.holes.PE.map(x=>`<circle cx="${x}" cy="${by+11}" r="3.6" fill="#0f3315"/>`).join('')}<text x="${BW/2+12}" y="${by+36}" font-size="9" font-weight="700" fill="#c9f5cf">BARRAMENTO PE (TERRA) ⏚</text>`);
+ // cabos
+ R.ws.forEach(q=>{const w=q.w,sw=wireW(w.s);
+  o.push(`<path d="${q.d}" fill="none" stroke="${w.cor==='preto'?'rgba(255,255,255,.4)':'rgba(0,0,0,.35)'}" stroke-width="${sw+2}" stroke-linecap="round" stroke-linejoin="round"/><path d="${q.d}" fill="none" stroke="${COR[w.cor]}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`);
+  if(M.mode==='move')o.push(`<path class="wire" data-w="${w.id}" d="${q.d}" fill="none" stroke="transparent" stroke-width="10"/>`)});
+ // pontos de conexão
+ if(M.mode==='wire'){
+  const T=ENT.map((s,i)=>[`IN|${s}`,14+i*28,EH-14]);
+  for(const id in R.pos){const q=R.pos[id],b=R.bays[q.bi];for(let p=0;p<q.c.poles;p++){const cx=q.x+p*MW+MW/2;T.push([`${id}|t|${p}`,cx,b.y+14],[`${id}|b|${p}`,cx,b.y+MH-14])}}
+  T.forEach(([r,x,y])=>o.push(`<circle class="term${M.a===r?' on':''}" data-t="${r}" cx="${x}" cy="${y}" r="11"/>`));
+  o.push(`<rect class="term${M.a==='BAR|N'?' on':''}" data-t="BAR|N" x="0" y="${by}" width="${half}" height="22" rx="4"/><rect class="term${M.a==='BAR|PE'?' on':''}" data-t="BAR|PE" x="${BW/2+10}" y="${by}" width="${half}" height="22" rx="4"/>`)}
+ o.push('</g></svg>');return o.join('');
+}
+
+function zoomOf(R){if(S.zoom>0)return S.zoom;const w=($('#bwrap')?.clientWidth||360)-4;return Math.max(.5,Math.min(1,w/R.W))}
 function vMont(){
- sync();
- const L=loads();
+ sync();const L=loads(),R=route(),wm=M.mode==='wire';
+ const old=$('#bwrap'),sl=old?old.scrollLeft:0,stp=old?old.scrollTop:0;
  $('#main').innerHTML=`
- <div class="muted" style="margin-bottom:8px">Toque (ou clique) para editar. Segure e arraste para mudar de lugar, na mesma baia ou em outra.</div>
- <div class="board" id="board">${S.bays.map((b,i)=>`<div class="bay" data-bay="${i}"><span class="bay-lbl">BAIA ${i+1} · ${poles(b)}/${CAP}P</span>${b.map(id=>S.it.find(c=>c.id===id)).filter(Boolean).map(modHTML).join('')}</div>`).join('')}</div>
- <div class="row"><button class="btn ghost" data-act="addbay">+ Baia</button><button class="btn" data-act="delbay">− Baia vazia</button></div>
+ <div class="mtools">
+  <div class="seg"><button data-act="m_mode" data-v="move" class="${!wm?'on':''}">Mover / editar</button><button data-act="m_mode" data-v="wire" class="${wm?'on':''}">Criar conexão</button></div>
+  <div class="seg"><button data-act="m_zoom" data-v="-1">−</button><button data-act="m_zoom" data-v="0">Ajustar</button><button data-act="m_zoom" data-v="1">+</button></div>
+ </div>
+ ${wm?`<div class="mtools"><div class="sw">${Object.keys(COR).map(k=>`<button data-act="m_cor" data-v="${k}" class="${M.cor===k?'on':''}" title="${CORN[k]}" style="--c:${COR[k]}"></button>`).join('')}</div>
+  <span class="muted">${M.a?`Ponto A: <b>${esc(termRole(M.a)?.nome||'')}</b>. Toque no ponto B.`:'Toque no ponto A (início da conexão).'}</span>${M.a?'<button class="btn sm ghost" data-act="m_cancel">Cancelar</button>':''}</div>`
+ :`<div class="muted" style="margin:0 0 8px">Toque para editar. Segure e arraste disjuntores e pentes. Toque num cabo para mudar cor ou seção.</div>`}
+ <div class="bwrap" id="bwrap">${boardSVG(R)}</div>
+ <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="addbay">+ Baia</button><button class="btn" data-act="delbay">− Baia vazia</button>${S.wires.length?'<button class="btn bad" data-act="m_clear">Apagar cabos</button>':''}</div>
+ <label>Módulos por baia</label><div class="seg">${[12,18,24,30].map(v=>`<button data-act="m_cap" data-v="${v}" class="${S.cap===v?'on':''}">${v}</button>`).join('')}</div>
  <h2>Painel</h2>
  <div class="card">${['R','S','T'].map(p=>`<div class="kv"><span><span class="ph ${p}"></span>Fase ${p}</span><b>${fmt(L.l[p])} A</b></div>`).join('')}
  <div class="kv"><span>Desequilíbrio</span><b class="${L.imb<=10?'ok':L.imb<=20?'warn':'bad'}">${fmt(L.imb)} %</b></div>
  ${obs()}</div>
  <div class="fab"><button class="btn cta" data-act="add">+ Equipamento</button> <button class="btn" style="background:#0b0a14" data-act="size">Dimensionar</button></div>`;
- bindDrag();
+ const z=zoomOf(R),sv=$('#board');sv.setAttribute('width',Math.round(R.W*z));sv.setAttribute('height',Math.round(R.H*z));
+ const nw=$('#bwrap');nw.scrollLeft=sl;nw.scrollTop=stp;
+ bindBoard(R);
 }
+
 function obs(){
  const o=[],cs=S.it.filter(c=>c.k==='dj'||c.k==='smart');
+ const bad=t=>o.push(`<span class="bad">${t}</span>`),warn=t=>o.push(`<span class="warn">${t}</span>`);
  cs.forEach(c=>{
-  if(c.ib&&c.ib>c.In)o.push(`<span class="bad">${esc(c.nome)}: carga de ${fmt(c.ib)} A acima do disjuntor de ${c.In} A</span>`);
-  else if(c.ib&&c.cont&&c.In<c.ib*D.margemCont)o.push(`<span class="warn">${esc(c.nome)}: disjuntor de ${c.In} A quase no limite da carga (${fmt(c.ib)} A)</span>`);
-  if(c.s&&c.Iz&&c.In>c.Iz)o.push(`<span class="bad">${esc(c.nome)}: disjuntor de ${c.In} A acima da capacidade do cabo (${fmt(c.Iz)} A)</span>`);
+  if(c.ib&&c.ib>c.In)bad(`${esc(c.nome)}: carga de ${fmt(c.ib)} A acima do disjuntor de ${c.In} A`);
+  else if(c.ib&&c.cont&&c.In<c.ib*D.margemCont)warn(`${esc(c.nome)}: disjuntor de ${c.In} A quase no limite da carga (${fmt(c.ib)} A)`);
+  if(c.s&&c.Iz&&c.In>c.Iz)bad(`${esc(c.nome)}: disjuntor de ${c.In} A acima da capacidade do cabo (${fmt(c.Iz)} A)`);
   if(!c.ib)o.push(`<span class="muted">${esc(c.nome)}: carga não informada, sem conferência</span>`);
  });
- if(cs.length&&!S.it.some(c=>c.k==='dr'))o.push('<span class="warn">Sem DR no quadro</span>');
- if(cs.length&&!S.it.some(c=>c.k==='dps'))o.push('<span class="warn">Sem DPS no quadro</span>');
+ if(cs.length&&!S.it.some(c=>c.k==='dr'))warn('Sem DR no quadro');
+ if(cs.length&&!S.it.some(c=>c.k==='dps'))warn('Sem DPS no quadro');
+ // pentes
+ S.pentes.forEach(p=>sobPente(p).forEach(({c,ph})=>{
+  if(c.poles>1&&new Set(ph).size<c.poles)bad(`${esc(c.nome)}: ${c.poles} polos no pente ${p.fases.length}F ficam com fase repetida (${ph.join('')})`);
+  else if(c.fase&&normF(ph.join(''))!==c.fase)warn(`${esc(c.nome)}: no pente recebe ${normF(ph.join(''))}, mas está cadastrado em ${c.fase}. Toque no pente e aplique as fases.`)}));
+ // cabos: cores e ligações conforme NBR 5410, 6.1.5.3
+ const iz=AMP();
+ S.wires.forEach(w=>{const A=termRole(w.a),B=termRole(w.b);if(!A||!B)return;
+  const nm=`Cabo ${CORN[w.cor].toLowerCase()} ${esc(A.nome)} → ${esc(B.nome)}`,rs=[A.role,B.role],fc=FCOR.R===w.cor||FCOR.S===w.cor||FCOR.T===w.cor;
+  if(w.cor==='azul'&&rs.some(r=>r==='F'||r==='PE'))bad(`${nm}: azul é exclusivo do neutro (NBR 5410, 6.1.5.3)`);
+  if(w.cor==='verde'&&rs.some(r=>r!=='PE'))bad(`${nm}: verde é exclusivo do condutor de proteção PE (NBR 5410, 6.1.5.3)`);
+  if(fc&&rs.some(r=>r==='N'||r==='PE'))bad(`${nm}: cor de fase ligada em neutro ou terra`);
+  if(rs.includes('N')&&rs.includes('F'))bad(`${nm}: liga neutro em fase`);
+  if(rs.includes('PE')&&(rs.includes('F')||rs.includes('N')))bad(`${nm}: liga terra em ${rs.includes('F')?'fase':'neutro'}`);
+  if(A.ph&&B.ph&&A.ph!==B.ph)bad(`${nm}: curto entre as fases ${A.ph} e ${B.ph}`);
+  const ph=A.ph||B.ph;if(ph&&fc&&FCOR[ph]!==w.cor)warn(`${nm}: fase ${ph} usa ${CORN[FCOR[ph]].toLowerCase()} na convenção do quadro`);
+  const dps=[A,B].some(t=>t.c&&t.c.k==='dps');
+  if(!dps)[A,B].forEach(t=>{const c=t.c;if(c&&(c.k==='dj'||c.k==='smart')){const z=(iz.find(r=>r[0]==w.s)||[])[1];if(z&&z<c.In)bad(`${nm}: ${fmt(w.s)} mm² conduz ${z} A, abaixo do disjuntor de ${c.In} A`)}});
+  if([A,B].some(t=>t.c&&t.c.k==='dps')&&w.s<4)warn(`${nm}: condutor de DPS com menos de 4 mm²`);
+ });
+ if(S.wires.length)S.it.filter(c=>c.k==='dps').forEach(c=>{for(let p=0;p<c.poles;p++){const r=`${c.id}|b|${p}`;
+  if(!S.wires.some(w=>(w.a===r&&w.b==='BAR|PE')||(w.b===r&&w.a==='BAR|PE')))warn(`${esc(c.nome)}: saída do DPS não está ligada ao barramento PE`)}});
  return`<p class="muted" style="margin-top:8px">${o.length?o.join('<br>'):'<span class="ok">Sem alertas.</span>'}</p>`;
 }
 
-/* ---------- arrastar: mouse e toque ---------- */
+function pick(r){
+ if(!M.a){M.a=r;const t=termRole(r)||{};const sg=t.role==='N'?'azul':t.role==='PE'?'verde':t.ph?FCOR[t.ph]:null;
+  if(sg&&sg!==M.cor){M.cor=sg;toast('Cor sugerida: '+CORN[sg])}return vMont()}
+ if(M.a===r){M.a=null;return vMont()}
+ if(S.wires.some(w=>(w.a===M.a&&w.b===r)||(w.a===r&&w.b===M.a))){toast('Essa conexão já existe');M.a=null;return vMont()}
+ S.wires.push({id:'w'+(S.seq++),a:M.a,b:r,cor:M.cor,s:secSug(M.a,r)});M.a=null;save();vMont();toast('Conexão criada');
+}
+// seção sugerida: a do circuito ligado; DPS 4 mm²; alimentação e DR a maior do quadro (mín. 10)
+function secSug(a,b){const ts=[a,b].map(termRole).filter(Boolean);
+ const br=ts.map(t=>t.c).filter(c=>c&&(c.k==='dj'||c.k==='smart')&&c.s).map(c=>c.s);
+ if(br.length)return Math.max(...br);
+ if(ts.some(t=>t.c&&t.c.k==='dps'))return 4;
+ const all=S.it.filter(c=>c.s).map(c=>c.s),mx=all.length?Math.max(...all):2.5;
+ return ts.some(t=>!t.c||t.c.k==='dr')?Math.max(mx,10):2.5;
+}
+
+/* ---------- arrastar no quadro: mouse e toque ---------- */
 let noScroll=false;
 document.addEventListener('touchmove',e=>{if(noScroll)e.preventDefault()},{passive:false});
-function bindDrag(){
- const board=$('#board');if(!board)return;
+function bindBoard(R){
+ const sv=$('#board'),cg=sv&&sv.querySelector('#cg'),wrap=$('#bwrap');if(!sv)return;
+ const P=e=>{const p=sv.createSVGPoint();p.x=e.clientX;p.y=e.clientY;return p.matrixTransform(cg.getScreenCTM().inverse())};
  let st=null,ind=null;
- board.querySelectorAll('.mod[data-id]').forEach(m=>m.addEventListener('pointerdown',down));
-
- function down(e){
-  if(e.pointerType==='mouse'&&e.button!==0)return;
-  const m=e.currentTarget;
-  st={id:m.dataset.id,el:m,sx:e.clientX,sy:e.clientY,pt:e.pointerType,pid:e.pointerId,on:false,tap:true};
-  m.addEventListener('pointermove',move);
-  m.addEventListener('pointerup',up);
-  m.addEventListener('pointercancel',up);
-  if(e.pointerType!=='mouse')st.timer=setTimeout(()=>{if(st)start(e.clientX,e.clientY)},300);
- }
- function start(x,y){
-  const m=st.el,r=m.getBoundingClientRect();
-  try{m.setPointerCapture(st.pid)}catch(_){}
-  const g=m.cloneNode(true);g.classList.add('dragg');
-  g.style.width=r.width+'px';g.style.height=r.height+'px';
-  document.body.appendChild(g);
-  ind=document.createElement('div');ind.className='ins';document.body.appendChild(ind);
-  st.g=g;st.ox=x-r.left;st.oy=y-r.top;st.on=true;st.tap=false;noScroll=true;
-  m.classList.add('held');
-  if(navigator.vibrate)try{navigator.vibrate(12)}catch(_){}
-  at(x,y);
- }
- function move(e){
-  if(!st)return;
-  const d=Math.hypot(e.clientX-st.sx,e.clientY-st.sy);
-  if(!st.on){
-   if(st.pt==='mouse'){if(d>5)start(e.clientX,e.clientY)}
-   else if(d>12){clearTimeout(st.timer);off(false)}
-   if(!st||!st.on)return;
-  }
-  e.preventDefault();
-  at(e.clientX,e.clientY);
-  const vh=innerHeight;
-  if(e.clientY<90)scrollBy(0,-12);else if(e.clientY>vh-110)scrollBy(0,12);
- }
- function up(e){
-  if(!st)return;
-  clearTimeout(st.timer);
-  const was=st.on,id=st.id,tap=st.tap;
-  if(was){const t=target(e.clientX,e.clientY);off(true);if(t)drop(id,t.bay,t.idx)}
-  else{off(false);if(tap)editSheet(id)}
- }
- function off(){
-  if(!st)return;
-  noScroll=false;
-  if(st.g)st.g.remove();
-  if(ind){ind.remove();ind=null}
-  st.el.classList.remove('held');
-  try{st.el.releasePointerCapture(st.pid)}catch(_){}
-  st.el.removeEventListener('pointermove',move);
-  st.el.removeEventListener('pointerup',up);
-  st.el.removeEventListener('pointercancel',up);
-  board.querySelectorAll('.bay').forEach(b=>b.classList.remove('over'));
-  st=null;
- }
- function target(x,y){
-  const bays=[...board.querySelectorAll('.bay')];
-  let bay=bays.find(b=>{const r=b.getBoundingClientRect();return y>=r.top&&y<=r.bottom&&x>=r.left-40&&x<=r.right+40});
-  if(!bay){ // fora: pega a baia mais próxima na vertical
-   let best=1e9;bays.forEach(b=>{const r=b.getBoundingClientRect(),d=y<r.top?r.top-y:y>r.bottom?y-r.bottom:0;if(d<best){best=d;bay=b}});
-   if(best>140)return null;
-  }
-  return{bay,idx:slot(bay,x,y)};
- }
- function slot(bay,x,y){
-  const list=[...bay.querySelectorAll('.mod[data-id]')].filter(m=>m.dataset.id!==st.id);
-  for(let i=0;i<list.length;i++){
-   const r=list[i].getBoundingClientRect();
-   if(y<r.top)return i;                       // linha acima
-   if(y<=r.bottom&&x<r.left+r.width/2)return i;
-  }
-  return list.length;
- }
- function at(x,y){
-  st.g.style.left=(x-st.ox)+'px';st.g.style.top=(y-st.oy)+'px';
-  board.querySelectorAll('.bay').forEach(b=>b.classList.remove('over'));
-  const t=target(x,y);
-  if(!t){ind.style.display='none';return}
-  t.bay.classList.add('over');
-  const list=[...t.bay.querySelectorAll('.mod[data-id]')].filter(m=>m.dataset.id!==st.id);
-  const br=t.bay.getBoundingClientRect();
-  ind.style.display='block';
-  if(!list.length){ind.style.left=(br.left+4)+'px';ind.style.top=(br.top+14)+'px';ind.style.height='96px'}
-  else if(t.idx<list.length){const r=list[t.idx].getBoundingClientRect();ind.style.left=(r.left-4)+'px';ind.style.top=r.top+'px';ind.style.height=r.height+'px'}
-  else{const r=list[list.length-1].getBoundingClientRect();ind.style.left=(r.right+1)+'px';ind.style.top=r.top+'px';ind.style.height=r.height+'px'}
- }
- function drop(id,bayEl,idx){
-  const bi=+bayEl.dataset.bay,c=S.it.find(c=>c.id===id);if(!c)return;
-  const rest=S.bays[bi].filter(i=>i!==id);
-  if(poles(rest)+c.poles>CAP){toast('Baia cheia ('+CAP+' polos)');return}
-  const order=[...bayEl.querySelectorAll('.mod[data-id]')].map(m=>m.dataset.id).filter(i=>i!==id);
-  rest.sort((a,b)=>order.indexOf(a)-order.indexOf(b));
-  S.bays=S.bays.map(b=>b.filter(i=>i!==id));
-  S.bays[bi]=rest;
-  S.bays[bi].splice(Math.min(idx,rest.length),0,id);
-  save();vMont();
- }
+ sv.addEventListener('click',e=>{const t=e.target.closest('.term,.wire');if(!t)return;
+  if(M.mode==='wire'&&t.classList.contains('term'))pick(t.dataset.t);
+  else if(M.mode==='move'&&t.classList.contains('wire'))wireSheet(t.dataset.w)});
+ sv.addEventListener('pointerdown',e=>{
+  if(M.mode!=='move'||(e.pointerType==='mouse'&&e.button!==0))return;
+  const t=e.target.closest('.mod,.pente');if(!t)return;
+  const kind=t.classList.contains('mod')?'mod':'pente';
+  st={kind,id:kind==='mod'?t.dataset.id:t.dataset.pid,el:t,sx:e.clientX,sy:e.clientY,p0:P(e),pt:e.pointerType,on:false,bx:+t.dataset.x,by:+t.dataset.y};
+  if(e.pointerType!=='mouse')st.timer=setTimeout(()=>{if(st&&!st.on)start()},300);
+  addEventListener('pointermove',mv,{passive:false});addEventListener('pointerup',up);addEventListener('pointercancel',cancel);
+ });
+ function start(){st.on=true;noScroll=true;cg.appendChild(st.el);st.el.classList.add('held');
+  ind=document.createElementNS(NS,'rect');ind.setAttribute('class','ins');ind.style.display='none';cg.appendChild(ind);
+  if(navigator.vibrate)try{navigator.vibrate(12)}catch(_){}}
+ function mv(e){if(!st)return;const d=Math.hypot(e.clientX-st.sx,e.clientY-st.sy);
+  if(!st.on){if(st.pt==='mouse'&&d>5)start();else{if(st.pt!=='mouse'&&d>12)end();return}}
+  e.preventDefault();const p=P(e);
+  st.el.setAttribute('transform',`translate(${st.bx+p.x-st.p0.x},${st.by+p.y-st.p0.y})`);
+  show(p);
+  const wr=wrap.getBoundingClientRect();
+  if(e.clientX<wr.left+30)wrap.scrollLeft-=14;else if(e.clientX>wr.right-30)wrap.scrollLeft+=14;
+  if(e.clientY<wr.top+30)wrap.scrollTop-=14;else if(e.clientY>wr.bottom-30)wrap.scrollTop+=14;
+  if(e.clientY<80)scrollBy(0,-12);else if(e.clientY>innerHeight-100)scrollBy(0,12)}
+ function tgt(p){
+  if(st.kind==='mod'){let bi=-1,bd=1e9;R.bays.forEach((b,i)=>{const d=Math.abs(p.y-(b.y+MH/2));if(d<bd){bd=d;bi=i}});if(bi<0||bd>MH*1.3)return null;
+   const list=S.bays[bi].filter(i=>i!==st.id);let idx=list.length,x=0,ix=0;
+   for(let i=0;i<list.length;i++){const w=item(list[i]).poles*MW;if(p.x<x+w/2){idx=i;break}x+=w}
+   for(let i=0;i<idx;i++)ix+=item(list[i]).poles*MW;
+   return{bi,idx,ix}}
+  const pe=S.pentes.find(q=>q.id===st.id);let bi=-1,bd=1e9;
+  R.bays.forEach((b,i)=>{const d=Math.abs(p.y-(b.y-PB/2));if(d<bd){bd=d;bi=i}});if(bi<0||bd>MH)return null;
+  const s=Math.max(0,Math.min(R.cap-pe.len,Math.round((st.bx+p.x-st.p0.x)/MW)));return{bi,s,len:pe.len}}
+ function show(p){const t=tgt(p);if(!t){ind.style.display='none';return}ind.style.display='';const b=R.bays[t.bi];
+  if(st.kind==='mod'){ind.setAttribute('x',t.ix-3);ind.setAttribute('y',b.y-4);ind.setAttribute('width',4);ind.setAttribute('height',MH+8);ind.setAttribute('class','ins')}
+  else{ind.setAttribute('x',t.s*MW);ind.setAttribute('y',b.y-PB-2);ind.setAttribute('width',t.len*MW);ind.setAttribute('height',PB+10);ind.setAttribute('class','ins ghost')}}
+ function up(e){if(!st)return;clearTimeout(st.timer);
+  const was=st.on,kind=st.kind,id=st.id,tap=!was&&Math.hypot(e.clientX-st.sx,e.clientY-st.sy)<8;
+  let t=null;if(was)t=tgt(P(e));end();
+  if(was){if(!t)return vMont();
+   if(kind==='mod'){const c=item(id),rest=S.bays[t.bi].filter(i=>i!==id);
+    if(poles(rest)+c.poles>S.cap){toast(`Baia cheia (${S.cap} módulos)`);return vMont()}
+    S.bays=S.bays.map(b=>b.filter(i=>i!==id));S.bays[t.bi]=rest;rest.splice(t.idx,0,id)}
+   else{const pe=S.pentes.find(q=>q.id===id);pe.bay=t.bi;pe.start=t.s}
+   save();vMont()}
+  else if(tap)kind==='mod'?editSheet(id):penteSheet(id)}
+ function cancel(){const was=st&&st.on;end();if(was)vMont()}
+ function end(){if(!st)return;clearTimeout(st.timer);noScroll=false;if(ind){ind.remove();ind=null}st.el.classList.remove('held');
+  removeEventListener('pointermove',mv);removeEventListener('pointerup',up);removeEventListener('pointercancel',cancel);st=null}
 }
+
+function wireSheet(id){const w=S.wires.find(w=>w.id===id);if(!w)return;const A=termRole(w.a),B=termRole(w.b);
+ sheet(`<h2 style="margin-top:0">Cabo</h2><div class="muted">${esc(A?.nome||'?')} → ${esc(B?.nome||'?')}</div>
+ <label>Cor</label><div class="sw">${Object.keys(COR).map(k=>`<button data-act="w_cor" data-id="${id}" data-v="${k}" class="${w.cor===k?'on':''}" title="${CORN[k]}" style="--c:${COR[k]}"></button>`).join('')}</div>
+ <label>Seção (mm²)</label><div class="seg">${SEC.map(s=>`<button data-act="w_s" data-id="${id}" data-v="${s}" class="${w.s==s?'on':''}">${fmt(s)}</button>`).join('')}</div>
+ <div class="row" style="margin-top:14px"><button class="btn bad" data-act="w_del" data-id="${id}">Excluir cabo</button><button class="btn ghost" data-act="close">Fechar</button></div>`)}
+function penteSheet(pid){const p=S.pentes.find(p=>p.id===pid);if(!p)return;const n=p.fases.length;
+ const seqs=n===1?['R','S','T']:n===2?['RS','ST','TR']:['RST','STR','TRS'];
+ const lens=[...new Set([6,12,18,24,30,p.len])].filter(v=>v<=S.cap).sort((a,b)=>a-b);
+ sheet(`<h2 style="margin-top:0">Pente ${['','monofásico','bifásico','trifásico'][n]}</h2>
+ <label>Tipo</label><div class="seg">${[[1,'Mono'],[2,'Bi'],[3,'Tri']].map(([v,l])=>`<button data-act="p_n" data-id="${pid}" data-v="${v}" class="${n===v?'on':''}">${l}</button>`).join('')}</div>
+ <label>Sequência de fases</label><div class="seg">${seqs.map(f=>`<button data-act="p_f" data-id="${pid}" data-v="${f}" class="${p.fases===f?'on':''}">${f}</button>`).join('')}</div>
+ <label>Comprimento (módulos)</label><div class="seg">${lens.map(v=>`<button data-act="p_len" data-id="${pid}" data-v="${v}" class="${p.len===v?'on':''}">${v}</button>`).join('')}</div>
+ <p class="muted">O pente liga o borne de entrada dos disjuntores que ficam embaixo dele. Segure e arraste para posicionar.</p>
+ <button class="btn" style="width:100%" data-act="p_apply" data-id="${pid}">Aplicar fases do pente aos disjuntores</button>
+ <div class="row" style="margin-top:8px"><button class="btn bad" data-act="p_del" data-id="${pid}">Excluir</button><button class="btn ghost" data-act="close">Fechar</button></div>`)}
 
 /* ---------- folhas ---------- */
 function sheet(h){const s=$('#sheet');s.innerHTML=`<div>${h}</div>`;s.hidden=false}
@@ -314,13 +499,14 @@ function editSheet(id){
 }
 let AD={k:'dj',poles:1};
 function addSheet(){
- const K={dj:['Disjuntor',[1,2,3],[10,16,20,25,32,40,50,63,70]],dr:['DR',[2,4],[25,40,63,80]],dps:['DPS',[1,4],[20,45]],smart:['Inteligente',[1,2],[10,16,20,25,32,40]]};
+ const K={dj:['Disjuntor',[1,2,3],[10,16,20,25,32,40,50,63,70]],dr:['DR',[2,4],[25,40,63,80]],dps:['DPS',[1,4],[20,45]],smart:['Inteligente',[1,2],[10,16,20,25,32,40]],pente:['Pente',[1,2,3],[6,12,18,24,30].filter(v=>v<=S.cap)]};
  const [n,pl,am]=K[AD.k];if(!pl.includes(AD.poles))AD.poles=pl[0];
  sheet(`<h2 style="margin-top:0">Adicionar equipamento</h2>
  ${seg('ad_k',Object.entries(K).map(([k,v])=>[k,v[0]]),AD.k)}
- <label>Polos</label>${seg('ad_p',pl.map(p=>[p,p+'P']),AD.poles)}
- <label>${AD.k==='dps'?'Corrente de surto (kA)':'Amperagem'}</label>
- <div class="seg">${am.map(a=>`<button data-act="ad_add" data-a="${a}">${a}${AD.k==='dps'?' kA':' A'}</button>`).join('')}</div>
+ <label>${AD.k==='pente'?'Tipo':'Polos'}</label>${seg('ad_p',pl.map(p=>[p,AD.k==='pente'?['','Monofásico','Bifásico','Trifásico'][p]:p+'P']),AD.poles)}
+ <label>${AD.k==='dps'?'Corrente de surto (kA)':AD.k==='pente'?'Comprimento (módulos)':'Amperagem'}</label>
+ <div class="seg">${am.map(a=>`<button data-act="ad_add" data-a="${a}">${a}${AD.k==='dps'?' kA':AD.k==='pente'?' mód':' A'}</button>`).join('')}</div>
+ ${AD.k==='pente'?'<p class="muted">O pente entra na primeira baia. Segure e arraste até os disjuntores.</p>':''}
  <button class="btn ghost" style="width:100%;margin-top:14px" data-act="close">Fechar</button>`);
 }
 
@@ -392,10 +578,29 @@ document.addEventListener('click',e=>{
  else if(act==='e_dup'){const c=S.it.find(c=>c.id===id);addItem(Object.assign({},c,{id:undefined,nome:c.nome+' (cópia)'}));closeSheet();refresh()}
  else if(act==='e_del'){S.it=S.it.filter(c=>c.id!==id);sync();save();closeSheet();refresh()}
  else if(act==='add')addSheet();
+ else if(act==='ad_add'&&AD.k==='pente'){S.pentes.push({id:'p'+(S.seq++),fases:['','R','RS','RST'][AD.poles],bay:0,start:0,len:Math.min(+a.dataset.a,S.cap)});sync();save();closeSheet();vMont();toast('Pente adicionado: arraste até os disjuntores')}
  else if(act==='ad_add'){addItem({k:AD.k,poles:AD.poles,In:+a.dataset.a,nome:AD.k==='dr'?'DR geral':AD.k==='dps'?'DPS':'Novo circuito'});closeSheet();vMont();toast('Adicionado')}
  else if(act==='size'){balance();organize();vMont();toast('Quadro dimensionado')}
  else if(act==='addbay'){S.bays.push([]);save();vMont()}
- else if(act==='delbay'){const i=S.bays.findIndex((b,i)=>i>0&&!b.length);if(i>0){S.bays.splice(i,1);save();vMont()}else toast('Nenhuma baia vazia')}
+ else if(act==='delbay'){const i=S.bays.findIndex((b,i)=>i>0&&!b.length);if(i>0){S.bays.splice(i,1);S.pentes=S.pentes.filter(p=>p.bay!==i);S.pentes.forEach(p=>{if(p.bay>i)p.bay--});save();vMont()}else toast('Nenhuma baia vazia')}
+ else if(act==='m_mode'){M.mode=a.dataset.v;M.a=null;vMont()}
+ else if(act==='m_cor'){M.cor=a.dataset.v;vMont()}
+ else if(act==='m_cancel'){M.a=null;vMont()}
+ else if(act==='m_zoom'){const R=route(),v=+a.dataset.v,w=($('#bwrap')?.clientWidth||360)-4;
+  S.zoom=v===0?Math.min(1.5,w/R.W):Math.max(.25,Math.min(2,zoomOf(R)*(v>0?1.25:.8)));save();vMont()}
+ else if(act==='m_cap'){S.cap=+a.dataset.v;sync();save();vMont()}
+ else if(act==='m_clear'){if(a.dataset.sure){S.wires=[];save();vMont()}else{a.dataset.sure=1;a.textContent='Toque de novo para apagar'}}
+ else if(act==='w_cor'||act==='w_s'||act==='w_del'){const w=S.wires.find(w=>w.id===id);if(!w)return;
+  if(act==='w_cor')w.cor=a.dataset.v;else if(act==='w_s')w.s=+a.dataset.v;else S.wires=S.wires.filter(x=>x!==w);
+  save();vMont();act==='w_del'?closeSheet():wireSheet(id)}
+ else if(act.startsWith('p_')){const p=S.pentes.find(p=>p.id===id);if(!p)return;const v=a.dataset.v;
+  if(act==='p_n')p.fases=['','R','RS','RST'][+v];
+  else if(act==='p_f')p.fases=v;
+  else if(act==='p_len'){p.len=+v;p.start=Math.min(p.start,S.cap-p.len)}
+  else if(act==='p_apply'){let n=0,x=0;sobPente(p).forEach(({c,ph})=>{if(new Set(ph).size===c.poles){c.fase=normF(ph.join(''));n++}else x++});
+   toast(n?`${n} disjuntor(es) atualizado(s)`+(x?`, ${x} com fase repetida`:''):'Nenhum disjuntor inteiro embaixo do pente')}
+  else if(act==='p_del'){S.pentes=S.pentes.filter(q=>q!==p);save();closeSheet();return vMont()}
+  save();vMont();penteSheet(id)}
  else if(act==='nrreset'){S.nr={};save();vNormas()}
  else if(act==='atualizar'){
   a.textContent='Atualizando…';
@@ -404,7 +609,7 @@ document.addEventListener('click',e=>{
    if(window.caches){const ks=await caches.keys();for(const k of ks)await caches.delete(k)}
   }catch(e){}
   location.reload(true)})()}
- else if(act==='wipe'){if(a.dataset.sure){S.it=[];S.bays=[[]];save();toast('Apagado');vCfg()}else{a.dataset.sure=1;a.textContent='Toque de novo para confirmar'}}
+ else if(act==='wipe'){if(a.dataset.sure){S.it=[];S.bays=[[]];S.pentes=[];S.wires=[];save();toast('Apagado');vCfg()}else{a.dataset.sure=1;a.textContent='Toque de novo para confirmar'}}
 });
 function refresh(){({quadro:vQuadro,mont:vMont})[tab]?.()}
 document.addEventListener('input',e=>{

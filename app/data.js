@@ -1,6 +1,6 @@
 // Dados de referência. CONFERIR com a sua cópia da NBR 5410 (ABNT) antes de usar em obra.
 window.DATA={
- versao:"0.3.1",
+ versao:"0.4.0",
  limQueda:4, // % máx. em circuito terminal (NBR 5410, 6.2.7)
  breakers:[6,10,16,20,25,32,40,50,63,70,80,100,125],
  // Margem sobre Ib para carga contínua (chuveiro, wallbox, ar-cond., motor).
