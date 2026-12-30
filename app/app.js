@@ -23,7 +23,20 @@ function load(){const def={padrao:'neo',volt:220,seq:1,nr:{},servicos:[],cur:{}}
  QF.forEach(k=>Object.defineProperty(o,k,{enumerable:false,configurable:true,get(){return curQ(o)[k]},set(v){curQ(o)[k]=v}}));
  return o}
 let S=load();
-function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+/* Desfazer/refazer: cada save() guarda o estado anterior. Mudanças só de zoom ou de
+   quadro aberto não entram no histórico. Vários saves da mesma ação (mesmo ciclo de eventos) contam como um passo. */
+const UN=[],RE=[],HMAX=60;let hLock=false;
+const semUI=t=>{try{const o=JSON.parse(t);delete o.cur;(o.servicos||[]).forEach(sv=>sv.quadros.forEach(q=>delete q.zoom));return JSON.stringify(o)}catch(e){return t}};
+function save(){try{const prev=localStorage.getItem(KEY),next=JSON.stringify(S);
+ if(prev&&prev!==next&&semUI(prev)!==semUI(next)){if(!hLock){UN.push(prev);if(UN.length>HMAX)UN.shift();hLock=true;setTimeout(()=>hLock=false,0)}RE.length=0}
+ localStorage.setItem(KEY,next)}catch(e){}updUR()}
+function updUR(){const u=$('#undo'),r=$('#redo');if(u)u.disabled=!UN.length;if(r)r.disabled=!RE.length}
+function voltar(de,para,msg){if(!de.length)return;para.push(localStorage.getItem(KEY));const t=de.pop();
+ try{localStorage.setItem(KEY,t)}catch(e){}S=load();M.a=null;
+ if(!$('#sheet').hidden)closeSheet();hdr();const y=scrollY;
+ ({inicio:vInicio,calc:vCalc,quadro:vQuadro,mont:vMont,normas:vNormas,cfg:vCfg})[tab]();scrollTo(0,y);updUR();toast(msg)}
+document.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
+ const k=e.key.toLowerCase();if(k==='z'&&!e.shiftKey){e.preventDefault();voltar(UN,RE,'Desfeito')}else if(k==='y'||(k==='z'&&e.shiftKey)){e.preventDefault();voltar(RE,UN,'Refeito')}});
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
 let tab='inicio',aberto=null;
 let F={nome:'Chuveiro 5500 W',pot:5500,dist:15,poles:2,volt:220,fp:1,metodo:'B1',agrup:1,temp:30,min:2.5,mol:true,cont:true,excl:true,minIn:0,
@@ -737,6 +750,8 @@ document.addEventListener('click',e=>{
  else if(act==='size'){balance();organize();vMont();toast('Quadro dimensionado')}
  else if(act==='addbay'){S.bays.push([]);save();vMont()}
  else if(act==='delbay'){const i=S.bays.findIndex((b,i)=>i>0&&!b.length);if(i>0){S.bays.splice(i,1);S.pentes=S.pentes.filter(p=>p.bay!==i);S.pentes.forEach(p=>{if(p.bay>i)p.bay--});save();vMont()}else toast('Nenhuma baia vazia')}
+ else if(act==='undo')voltar(UN,RE,'Desfeito');
+ else if(act==='redo')voltar(RE,UN,'Refeito');
  else if(act==='home')setTab('inicio');
  else if(act==='s_open'){aberto=(aberto||S.cur.s)===id?'-':id;vInicio()}
  else if(act==='s_new')nomeSheet('Criar serviço','','s_new_ok');
@@ -802,6 +817,7 @@ document.addEventListener('input',e=>{
  if(t.dataset.nr!==undefined){S.nr[t.dataset.nr]=t.checked;save()}
 });
 function hdr(){$('#std').textContent=S.padrao==='neo'?'NEOENERGIA DF':'PADRÃO GENÉRICO';$('#cur').textContent=`${curS().nome} › ${curQ().nome}`}
-F.volt=S.volt;hdr();setTab('inicio');
+try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){} // grava a migração sem entrar no histórico
+F.volt=S.volt;hdr();updUR();setTab('inicio');
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
 })();
