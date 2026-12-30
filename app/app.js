@@ -365,6 +365,7 @@ function vMont(){
  :`<div class="muted" style="margin:0 0 8px">Toque para editar. Segure e arraste disjuntores e pentes. Toque num cabo para mudar cor ou seção.</div>`}
  <div class="bwrap" id="bwrap">${boardSVG(R)}</div>
  <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="addbay">+ Baia</button><button class="btn" data-act="delbay">− Baia vazia</button>${S.wires.length?'<button class="btn bad" data-act="m_clear">Apagar cabos</button>':''}</div>
+ <button class="btn" style="width:100%;margin-top:8px" data-act="pr_open">🖨 Imprimir etiqueta da tampa</button>
  <label>Módulos por baia</label><div class="seg">${[12,18,24,30].map(v=>`<button data-act="m_cap" data-v="${v}" class="${S.cap===v?'on':''}">${v}</button>`).join('')}</div>
  <h2>Painel</h2>
  <div class="card">${['R','S','T'].map(p=>`<div class="kv"><span><span class="ph ${p}"></span>Fase ${p}</span><b>${fmt(L.l[p])} A</b></div>`).join('')}
@@ -544,6 +545,48 @@ function addSheet(){
  <button class="btn ghost" style="width:100%;margin-top:14px" data-act="close">Fechar</button>`);
 }
 
+/* ---------- etiqueta para a tampa do quadro ---------- */
+// Tamanho real: 1 módulo DIN = 18 mm, para alinhar com os disjuntores. Sem cabos.
+let PR={escala:'real',vagas:'0',lista:'1'};
+function printSheet(){
+ sheet(`<h2 style="margin-top:0">Etiqueta da tampa</h2>
+ <p class="muted">Imprime os disjuntores e os nomes dos circuitos, sem os cabos. Folha A4 deitada.</p>
+ <label>Escala</label>${seg('pr_escala',[['real','Tamanho real (18 mm/módulo)'],['fit','Caber na folha']],PR.escala)}
+ <p class="muted">Tamanho real alinha com os disjuntores; baia longa sai em partes para emendar.</p>
+ <label>Vagas livres</label>${seg('pr_vagas',[['0','Não mostrar'],['1','Mostrar como reserva']],PR.vagas)}
+ <label>Lista de circuitos</label>${seg('pr_lista',[['1','Incluir'],['0','Não incluir']],PR.lista)}
+ <div class="row" style="margin-top:14px"><button class="btn cta" data-act="pr_go">Imprimir</button><button class="btn ghost" data-act="close">Fechar</button></div>`)}
+function printHTML(){
+ const W=281,real=PR.escala==='real',num={};let n=0;
+ S.bays.flat().forEach(id=>{const c=item(id);if(c&&(c.k==='dj'||c.k==='smart'))num[id]=++n});
+ const nomeDe=c=>c.k==='dr'?(c.nome||'DR'):c.k==='dps'?(c.nome||'DPS'):(c.nome||'Circuito');
+ const cell=(m,mw)=>{const w=m.p*mw;
+  if(!m.c)return`<div class="pm vaga" style="width:${w}mm"><div class="pt">&nbsp;</div><div class="pa">&nbsp;</div><div class="pnm" style="font-size:${Math.min(12,(w-2)/.42)}pt">RESERVA</div><div class="pf">&nbsp;</div></div>`;
+  const c=m.c,k=c.k,nm=nomeDe(c);
+  const top=k==='dr'?'DR':k==='dps'?'DPS':String(num[c.id]),amp=k==='dps'?`${c.In} kA`:`${c.In} A`;
+  // fonte do nome: cabe na altura (56 mm) e na largura do módulo
+  // Arial negrito: ~0,21 mm por caractere a cada pt; altura útil ~54 mm
+  const L=nm.length,f1=Math.min(16,54/(L*.212),(w-2)/.42);
+  const f2=/\s/.test(nm.trim())?Math.min(16,54/((Math.ceil(L/2)+3)*.212),(w-2)/(2*.45)):0;
+  const fs=Math.max(7,f1,f2);
+  return`<div class="pm k-${k}" style="width:${w}mm"><div class="pt" style="font-size:${Math.min(15,(w-1)/.45)}pt">${top}</div><div class="pa" style="font-size:${Math.min(11,(w-1)/.5)}pt">${amp}</div><div class="pnm" style="font-size:${fs.toFixed(1)}pt">${esc(nm)}</div><div class="pf">${(k==='dj'||k==='smart')&&c.fase?c.fase:'&nbsp;'}</div></div>`};
+ const out=[`<div class="phd"><b>${esc(curS().nome)} · ${esc(curQ().nome)}</b><span>${new Date().toLocaleDateString('pt-BR')}</span></div>`];
+ S.bays.forEach((b,bi)=>{
+  const mods=b.map(item).filter(Boolean).map(c=>({c,p:c.poles}));
+  if(PR.vagas==='1')for(let j=poles(b);j<S.cap;j++)mods.push({c:null,p:1});
+  if(!mods.length)return;
+  const tot=mods.reduce((a,m)=>a+m.p,0),mw=real?18:Math.min(18,W/tot),per=Math.floor(W/mw+1e-6);
+  const parts=[];let cur=[],u=0;mods.forEach(m=>{if(u+m.p>per&&cur.length){parts.push(cur);cur=[];u=0}cur.push(m);u+=m.p});if(cur.length)parts.push(cur);
+  parts.forEach((pt,i)=>out.push(`<div class="pbay"><div class="pbl">BAIA ${bi+1}${parts.length>1?` · parte ${i+1} de ${parts.length} (emende pela direita)`:''}</div><div class="prow">${pt.map(m=>cell(m,mw)).join('')}</div></div>`))});
+ if(PR.lista==='1'){
+  const rows=S.bays.flat().map(item).filter(Boolean);
+  out.push(`<table class="plist"><thead><tr><th>Nº</th><th>Circuito</th><th>Disjuntor</th><th>Fase</th><th>Cabo</th><th>Potência</th></tr></thead><tbody>${rows.map(c=>{const isc=c.k==='dj'||c.k==='smart';
+   return`<tr><td><b>${isc?num[c.id]:c.k==='dr'?'DR':'DPS'}</b></td><td>${esc(nomeDe(c))}</td><td>${c.k==='dps'?c.In+' kA':c.In+' A'} · ${c.poles}P</td><td>${isc&&c.fase?c.fase:'—'}</td><td>${c.s?fmt(c.s)+' mm²':'—'}</td><td>${c.pot?fmt(c.pot,0)+' W':'—'}</td></tr>`}).join('')}</tbody></table>`)}
+ return out.join('');
+}
+function imprimir(){let el=$('#print');if(!el){el=document.createElement('div');el.id='print';document.body.appendChild(el)}
+ el.innerHTML=printHTML();closeSheet();setTimeout(()=>window.print(),80)}
+
 /* ---------- tela: serviços e quadros ---------- */
 function vInicio(){
  const ab=aberto||S.cur.s,dois=(a,id,t,cls='bad')=>`<button class="btn sm ${cls}" data-act="${a}" data-id="${id}">${t}</button>`;
@@ -658,6 +701,8 @@ document.addEventListener('click',e=>{
  else if(act==='q_del'){if(!a.dataset.sure){a.dataset.sure=1;a.textContent='Toque de novo';return}
   const sv=S.servicos.find(x=>x.id===a.dataset.s);sv.quadros=sv.quadros.filter(x=>x.id!==id);if(S.cur.q===id)abrirQ(sv.id,sv.quadros[0].id);save();hdr();vInicio();toast('Quadro excluído')}
  else if(act==='q_sel'){abrirQ(a.dataset.s,id);aberto=a.dataset.s;toast(`${curS().nome} · ${curQ().nome} aberto`);setTab('quadro')}
+ else if(act==='pr_open')printSheet();
+ else if(act==='pr_go'){const sh=$('#sheet'),g=n=>sh.querySelector(`[data-seg=${n}] .on`)?.dataset.v;PR={escala:g('pr_escala')||'real',vagas:g('pr_vagas')||'0',lista:g('pr_lista')||'1'};imprimir()}
  else if(act==='m_mode'){M.mode=a.dataset.v;M.a=null;vMont()}
  else if(act==='m_cor'){M.cor=a.dataset.v;vMont()}
  else if(act==='m_cancel'){M.a=null;vMont()}

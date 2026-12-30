@@ -50,9 +50,15 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 - "Criar conexão": toca ponto A, depois ponto B. A cor é sugerida pelo borne (azul N, verde PE, R preto, S vermelho, T branco).
 - `obs()` confere cores e ligações (NBR 5410, 6.1.5.3), curto entre fases, seção do cabo contra o disjuntor (cobre PVC B1), DPS no PE e no mínimo 4 mm², fases do pente contra o cadastro.
 
+## Etiqueta da tampa
+
+- Montagem → "Imprimir etiqueta da tampa" (`printSheet`, `printHTML`, `imprimir`). Gera `#print` e chama `window.print()`; o CSS `@media print` esconde o resto. A4 deitada, sem cabos.
+- Escala real: 1 módulo = 18 mm (alinha com os disjuntores); baia longa sai em partes de até 15 módulos. "Caber na folha" encolhe a baia inteira numa linha.
+- Circuitos numerados na ordem das baias; nome na vertical com fonte calculada para caber (até 2 linhas). Opcional: vagas como RESERVA e lista de circuitos.
+
 ## Cache e PWA
 
-Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v8` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
+Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v9` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
 
 ## Convenções
 
