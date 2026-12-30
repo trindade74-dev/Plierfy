@@ -35,6 +35,11 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 - Conferências feitas: 7500 W 220 V dá 6 mm² e 40 A; wallbox 7,4 kW 220 V dá 6 mm² e 40 A; 5500 W 127 V dá 10 mm² e 50 A.
 - Ao mexer em `tabelas.js`, conferir contra a NBR 5410 ou o guia Prysmian. Um valor de B1 35 mm² já esteve errado (o certo é 110 A).
 
+## Edição de circuito
+
+- A folha de edição pede **potência em W** (soma dos aparelhos do circuito) e tensão (127/220 V); a corrente `c.ib` é calculada (`ibDe`). Mostra o disjuntor mínimo com a margem de carga contínua e `minIn`.
+- `load()` converte valores em watts que foram digitados no antigo campo "Carga (A)".
+
 ## Montagem (SVG)
 
 - Desenhada em SVG (`boardSVG`, `modSVG`). 1 módulo DIN = 36 px (1 px = 0,5 mm). Cada baia é uma linha única de até `S.cap` módulos (12/18/24/30, padrão 30).
@@ -47,7 +52,7 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 
 ## Cache e PWA
 
-Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v7` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
+Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v8` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
 
 ## Convenções
 

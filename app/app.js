@@ -16,6 +16,9 @@ function load(){const def={padrao:'neo',volt:220,seq:1,nr:{},servicos:[],cur:{}}
   const q=novoQ('Quadro 1');QF.forEach(k=>{if(o[k]!==undefined)q[k]=o[k]});
   o.servicos=[{id:uid('s'),nome:'Meu serviço',quadros:[q]}]}
  QF.forEach(k=>delete o[k]);
+ // potência digitada no antigo campo "Carga (A)": vira watts e recalcula a corrente
+ o.servicos.forEach(sv=>sv.quadros.forEach(q=>q.it.forEach(c=>{if(!c.pot&&c.ib>200&&c.ib>(c.In||0)*3){
+  c.pot=c.ib;c.volt=c.volt||(c.poles>1?220:o.volt);c.ib=c.poles===3?c.pot/(Math.sqrt(3)*c.volt):c.pot/c.volt}})));
  const s=curS(o);o.cur={s:s.id,q:curQ(o).id};
  QF.forEach(k=>Object.defineProperty(o,k,{enumerable:false,configurable:true,get(){return curQ(o)[k]},set(v){curQ(o)[k]=v}}));
  return o}
@@ -506,12 +509,28 @@ function editSheet(id){
  sheet(`<h2 style="margin-top:0">Editar ${c.k==='dj'?'disjuntor':c.k==='dr'?'DR':c.k==='dps'?'DPS':'disjuntor inteligente'}</h2>
  <label>Nome do circuito</label><input id="e_nome" value="${esc(c.nome)}">
  <div class="row"><div><label>${c.k==='dps'?'kA':'Corrente (A)'}</label><input id="e_in" type="number" value="${c.In}"></div>
- ${isc?`<div><label>Carga (A)</label><input id="e_ib" type="number" step="0.1" value="${c.ib?Math.round(c.ib*10)/10:0}"></div>`:''}</div>
+ ${isc?`<div><label>Potência (W)</label><input id="e_pot" type="number" inputmode="decimal" placeholder="soma dos aparelhos" value="${Math.round(potDe(c))||''}"></div>`:''}</div>
+ ${isc?`<label>Tensão</label>${seg('e_volt',[[127,'127 V'],[220,'220 V']],voltDe(c))}
+ <div class="kv"><span>Corrente de carga</span><b id="e_ibv">—</b></div><div id="e_sug" class="muted" style="margin-top:4px"></div>`:''}
  <label>Polos</label>${seg('e_poles',[[1,'1P'],[2,'2P'],[3,'3P'],[4,'4P']].filter(x=>c.k==='dr'?x[0]>=2:c.k==='dps'?(x[0]==1||x[0]==4):x[0]<4),c.poles)}
  ${isc?`<label>Fase</label>${seg('e_fase',(c.poles==1?['R','S','T']:c.poles==2?pairs:['RST']).map(p=>[p,p]),c.fase)}`:''}
  <div class="row" style="margin-top:14px"><button class="btn cta" data-act="e_ok" data-id="${id}">Salvar</button><button class="btn ghost" data-act="e_dup" data-id="${id}">Duplicar</button><button class="btn bad" data-act="e_del" data-id="${id}">Excluir</button></div>
  <button class="btn ghost" style="width:100%;margin-top:8px" data-act="close">Fechar</button>`);
+ eLive();
 }
+// potência e tensão do circuito: usa o que veio do cálculo; senão deduz da corrente salva
+function voltDe(c){return c.volt||(c.poles>1?220:S.volt)}
+function potDe(c){if(c.pot)return c.pot;if(!c.ib)return 0;
+ if(c.ib>200&&c.ib>c.In*3)return c.ib; // watts digitados no antigo campo de ampères
+const v=voltDe(c),fp=c.fp||1;return c.poles===3?c.ib*Math.sqrt(3)*v*fp:c.ib*v*fp}
+function ibDe(pot,poles,v,fp){return!pot?0:poles===3?pot/(Math.sqrt(3)*v*fp):pot/(v*fp)}
+function eLive(){const sh=$('#sheet'),pe=$('#e_pot');if(!pe||sh.hidden)return;
+ const g=n=>sh.querySelector(`[data-seg=${n}] .on`)?.dataset.v,c=S.it.find(c=>c.id===sh.querySelector('[data-act=e_ok]').dataset.id);
+ const P=+pe.value||0,po=+(g('e_poles')||c.poles),v=+(g('e_volt')||voltDe(c)),ib=ibDe(P,po,v,c.fp||1);
+ $('#e_ibv').textContent=ib?fmt(ib)+' A':'—';
+ if(!ib){$('#e_sug').textContent='';return}
+ const need=ib*(c.cont?D.margemCont:1),min=Math.max(D.breakers.find(b=>b>need)||D.breakers[D.breakers.length-1],c.minIn||0),In=+$('#e_in').value||0;
+ $('#e_sug').innerHTML=`Disjuntor mínimo para essa carga: <b>${min} A</b>${In&&In<min?' <span class="bad">· o atual está abaixo</span>':''}${c.s?` · cabo ${fmt(c.s)} mm² aguenta ${fmt(c.Iz||0)} A`:''}`}
 let AD={k:'dj',poles:1};
 function addSheet(){
  const K={dj:['Disjuntor',[1,2,3],[10,16,20,25,32,40,50,63,70]],dr:['DR',[2,4],[25,40,63,80]],dps:['DPS',[1,4],[20,45]],smart:['Inteligente',[1,2],[10,16,20,25,32,40]],pente:['Pente',[1,2,3],[6,12,18,24,30].filter(v=>v<=S.cap)]};
@@ -596,20 +615,21 @@ document.addEventListener('click',e=>{
   else if(g==='cvolt'){S.volt=+v;F.volt=+v;save();vCfg()}
   else if(g==='ad_k'){AD.k=v;addSheet()}
   else if(g==='ad_p'){AD.poles=+v;addSheet()}
-  else sb.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===sb));
+  else{sb.parentElement.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b===sb));eLive()}
   return}
  if(e.target.id==='sheet')return closeSheet();
  const a=e.target.closest('[data-act]');if(!a)return;
  const act=a.dataset.act,id=a.dataset.id;
  if(act==='save'){const r=calc(F);if(!r.ok)return toast('Corrija o cálculo antes');
-  addItem({nome:F.nome||'Circuito',poles:F.poles,In:r.In,ib:r.Ib,pot:F.pot,dist:F.dist,s:r.s,Iz:r.Iz,mol:F.mol,cont:F.cont});toast(`Salvo em ${curS().nome} · ${curQ().nome}`)}
+  addItem({nome:F.nome||'Circuito',poles:F.poles,In:r.In,ib:r.Ib,pot:F.pot,volt:F.volt,fp:F.fp,minIn:F.minIn,dist:F.dist,s:r.s,Iz:r.Iz,mol:F.mol,cont:F.cont});toast(`Salvo em ${curS().nome} · ${curQ().nome}`)}
  else if(act==='balance'){balance();vQuadro();toast('Fases balanceadas')}
  else if(act==='edit')editSheet(id);
  else if(act==='close')closeSheet();
  else if(act==='e_ok'){const c=S.it.find(c=>c.id===id),sh=$('#sheet');
-  c.nome=$('#e_nome').value||c.nome;c.In=+$('#e_in').value||c.In;if($('#e_ib'))c.ib=+$('#e_ib').value||0;
+  c.nome=$('#e_nome').value||c.nome;c.In=+$('#e_in').value||c.In;
   const g=n=>sh.querySelector(`[data-seg=${n}] .on`)?.dataset.v;
   if(g('e_poles'))c.poles=+g('e_poles');
+  if($('#e_pot')){c.pot=+$('#e_pot').value||0;c.volt=+(g('e_volt')||voltDe(c));c.ib=ibDe(c.pot,c.poles,c.volt,c.fp||1)}
   if(c.k==='dj'||c.k==='smart'){const ok=c.poles==1?['R','S','T']:c.poles==2?pairs:['RST'],w=g('e_fase');
    c.fase=ok.includes(w)?w:ok.includes(c.fase)?c.fase:lightest(c.poles)}
   sync();save();closeSheet();refresh()}
@@ -668,6 +688,7 @@ document.addEventListener('click',e=>{
 });
 function refresh(){({quadro:vQuadro,mont:vMont})[tab]?.()}
 document.addEventListener('input',e=>{
+ if(e.target.id==='e_pot'||e.target.id==='e_in')return eLive();
  const t=e.target,m={f_nome:'nome',f_pot:'pot',f_dist:'dist',f_fp:'fp',f_agrup:'agrup'}[t.id];
  if(m){F[m]=m==='nome'?t.value:(parseFloat(t.value)||0);res();return}
  if(t.id==='f_metodo'){F.metodo=t.value;const d=E.disps[F.metodo+(F.poles==3?3:2)];if(d)F.disp=d[0][0];vCalc()}
