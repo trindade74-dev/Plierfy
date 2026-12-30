@@ -555,7 +555,9 @@ function printSheet(){
  <p class="muted">Tamanho real alinha com os disjuntores; baia longa sai em partes para emendar.</p>
  <label>Vagas livres</label>${seg('pr_vagas',[['0','Não mostrar'],['1','Mostrar como reserva']],PR.vagas)}
  <label>Lista de circuitos</label>${seg('pr_lista',[['1','Incluir'],['0','Não incluir']],PR.lista)}
- <div class="row" style="margin-top:14px"><button class="btn cta" data-act="pr_go">Imprimir</button><button class="btn ghost" data-act="close">Fechar</button></div>`)}
+ <button class="btn cta" style="width:100%;margin-top:14px" data-act="pr_go">Salvar PDF</button>
+ <div class="row" style="margin-top:8px"><button class="btn ghost" data-act="pr_print">Imprimir pelo navegador</button><button class="btn ghost" data-act="close">Fechar</button></div>
+ <p class="muted">No celular o PDF abre a tela de compartilhar (Salvar em Arquivos, WhatsApp, Imprimir). No computador ele é baixado. Imprima em 100%, sem ajustar à página.</p>`)}
 function printHTML(){
  const W=281,real=PR.escala==='real',num={};let n=0;
  S.bays.flat().forEach(id=>{const c=item(id);if(c&&(c.k==='dj'||c.k==='smart'))num[id]=++n});
@@ -584,6 +586,57 @@ function printHTML(){
    return`<tr><td><b>${isc?num[c.id]:c.k==='dr'?'DR':'DPS'}</b></td><td>${esc(nomeDe(c))}</td><td>${c.k==='dps'?c.In+' kA':c.In+' A'} · ${c.poles}P</td><td>${isc&&c.fase?c.fase:'—'}</td><td>${c.s?fmt(c.s)+' mm²':'—'}</td><td>${c.pot?fmt(c.pot,0)+' W':'—'}</td></tr>`}).join('')}</tbody></table>`)}
  return out.join('');
 }
+// mesma etiqueta, gerada como arquivo PDF (pdf.js), sem depender do diálogo de impressão
+function etiquetaPDF(){
+ const P=window.PDF,d=new P.Doc(),MM=P.MM,X0=8,WU=281,real=PR.escala==='real',num={};let n=0;
+ S.bays.flat().forEach(id=>{const c=item(id);if(c&&(c.k==='dj'||c.k==='smart'))num[id]=++n});
+ const nomeDe=c=>c.k==='dr'?(c.nome||'DR'):c.k==='dps'?(c.nome||'DPS'):(c.nome||'Circuito');
+ const fit=(t,wmm,max,bold=true)=>Math.min(max,(wmm*MM)/Math.max(1,P.tw(t,1,bold)));
+ const cab=()=>{d.text(`${curS().nome} · ${curQ().nome}`,X0,12,11,{bold:true});d.text(new Date().toLocaleDateString('pt-BR'),X0+WU,12,10,{align:'right'});d.line(X0,14,X0+WU,14,1.2)};
+ cab();let y=19;const CH=84;
+ // nome vertical: 1 linha ou 2 linhas quebrando no espaço mais perto do meio
+ const nome=(t,x,w,yb,gray=0)=>{const H=58*MM,wpt=(w-3)*MM;
+  let best={fs:Math.min(18,H/P.tw(t,1,true),wpt/.9),ls:[t]};
+  const sp=[...t.matchAll(/ /g)].map(m=>m.index);
+  if(sp.length){const i=sp.reduce((a,b)=>Math.abs(b-t.length/2)<Math.abs(a-t.length/2)?b:a),l=[t.slice(0,i),t.slice(i+1)];
+   const f2=Math.min(18,H/Math.max(P.tw(l[0],1,true),P.tw(l[1],1,true)),wpt/1.95);if(f2>best.fs*1.08)best={fs:f2,ls:l}}
+  const fs=Math.max(6,best.fs),ls=1.1*fs,cx=x+w/2;
+  const x1=best.ls.length===1?cx+.36*fs/MM:cx+(.72*fs-ls)/2/MM;
+  best.ls.forEach((L,k)=>d.vtext(L,x1+k*ls/MM,yb,fs,{gray}))};
+ const cel=(m,x,w)=>{
+  if(!m.c){d.rect(x,y,w,CH,{dash:'3 2',lw:.6});nome('RESERVA',x,w,y+77,.5);return}
+  const c=m.c,k=c.k,top=k==='dr'?'DR':k==='dps'?'DPS':String(num[c.id]),amp=k==='dps'?`${c.In} kA`:`${c.In} A`;
+  d.rect(x,y,w,CH);d.line(x,y+16,x+w,y+16);d.line(x,y+79,x+w,y+79);
+  d.text(top,x+w/2,y+8.5,fit(top,w-2,k==='dj'||k==='smart'?16:11),{bold:true,align:'center'});
+  d.text(amp,x+w/2,y+14,fit(amp,w-2,11),{bold:true,align:'center'});
+  nome(nomeDe(c),x,w,y+77);
+  if((k==='dj'||k==='smart')&&c.fase)d.text(c.fase,x+w/2,y+82.8,9,{bold:true,align:'center'})};
+ S.bays.forEach((b,bi)=>{
+  const mods=b.map(item).filter(Boolean).map(c=>({c,p:c.poles}));
+  if(PR.vagas==='1')for(let j=poles(b);j<S.cap;j++)mods.push({c:null,p:1});
+  if(!mods.length)return;
+  const tot=mods.reduce((a,m)=>a+m.p,0),mw=real?18:Math.min(18,WU/tot),per=Math.floor(WU/mw+1e-6);
+  const parts=[];let cur=[],u=0;mods.forEach(m=>{if(u+m.p>per&&cur.length){parts.push(cur);cur=[];u=0}cur.push(m);u+=m.p});if(cur.length)parts.push(cur);
+  parts.forEach((pt,i)=>{if(y+4+CH>203){d.add();cab();y=19}
+   d.text(`BAIA ${bi+1}${parts.length>1?` · parte ${i+1} de ${parts.length} (emende pela direita)`:''}`,X0,y+2.5,8,{bold:true});y+=4;
+   let x=X0;pt.forEach(m=>{cel(m,x,m.p*mw);x+=m.p*mw});y+=CH+6})});
+ if(PR.lista==='1'){
+  const cols=[['Nº',16],['Circuito',105],['Disjuntor',40],['Fase',25],['Cabo',45],['Potência',50]],RH=7;
+  const row=(vals,head)=>{if(y+RH>203){d.add();cab();y=19;if(!head)row(cols.map(c=>c[0]),true)}let x=X0;if(head)d.fill(X0,y,WU,RH,.9);
+   vals.forEach((v,i)=>{const w=cols[i][1];d.rect(x,y,w,RH,{lw:.5});let t=String(v),fs=10;while(fs>6&&P.tw(t,fs,head||i===0)>(w-3)*MM)fs-=.5;d.text(t,x+1.5,y+4.9,fs,{bold:head||i===0});x+=w});y+=RH};
+  y+=2;row(cols.map(c=>c[0]),true);
+  S.bays.flat().map(item).filter(Boolean).forEach(c=>{const isc=c.k==='dj'||c.k==='smart';
+   row([isc?num[c.id]:c.k==='dr'?'DR':'DPS',nomeDe(c),`${c.k==='dps'?c.In+' kA':c.In+' A'} · ${c.poles}P`,isc&&c.fase?c.fase:'—',c.s?fmt(c.s)+' mm²':'—',c.pot?fmt(c.pot,0)+' W':'—'])})}
+ return d.blob();
+}
+async function salvarPDF(){
+ const limpa=t=>t.normalize('NFC').replace(/[^\p{L}\p{N} ._-]+/gu,' ').replace(/\s+/g,' ').trim();
+ const nome=`Etiqueta ${limpa(curS().nome)} - ${limpa(curQ().nome)}.pdf`,blob=etiquetaPDF(),f=new File([blob],nome,{type:'application/pdf'});
+ closeSheet();
+ if(matchMedia('(pointer:coarse)').matches&&navigator.canShare&&navigator.canShare({files:[f]})){
+  try{await navigator.share({files:[f],title:nome});return}catch(e){if(e.name==='AbortError')return}}
+ const u=URL.createObjectURL(blob),a=document.createElement('a');a.href=u;a.download=nome;document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(u),60000);toast('PDF salvo: '+nome)}
 function imprimir(){let el=$('#print');if(!el){el=document.createElement('div');el.id='print';document.body.appendChild(el)}
  el.innerHTML=printHTML();closeSheet();setTimeout(()=>window.print(),80)}
 
@@ -702,7 +755,8 @@ document.addEventListener('click',e=>{
   const sv=S.servicos.find(x=>x.id===a.dataset.s);sv.quadros=sv.quadros.filter(x=>x.id!==id);if(S.cur.q===id)abrirQ(sv.id,sv.quadros[0].id);save();hdr();vInicio();toast('Quadro excluído')}
  else if(act==='q_sel'){abrirQ(a.dataset.s,id);aberto=a.dataset.s;toast(`${curS().nome} · ${curQ().nome} aberto`);setTab('quadro')}
  else if(act==='pr_open')printSheet();
- else if(act==='pr_go'){const sh=$('#sheet'),g=n=>sh.querySelector(`[data-seg=${n}] .on`)?.dataset.v;PR={escala:g('pr_escala')||'real',vagas:g('pr_vagas')||'0',lista:g('pr_lista')||'1'};imprimir()}
+ else if(act==='pr_go'){const sh=$('#sheet'),g=n=>sh.querySelector(`[data-seg=${n}] .on`)?.dataset.v;PR={escala:g('pr_escala')||'real',vagas:g('pr_vagas')||'0',lista:g('pr_lista')||'1'};salvarPDF()}
+ else if(act==='pr_print'){const sh=$('#sheet'),g=n=>sh.querySelector(`[data-seg=${n}] .on`)?.dataset.v;PR={escala:g('pr_escala')||'real',vagas:g('pr_vagas')||'0',lista:g('pr_lista')||'1'};imprimir()}
  else if(act==='m_mode'){M.mode=a.dataset.v;M.a=null;vMont()}
  else if(act==='m_cor'){M.cor=a.dataset.v;vMont()}
  else if(act==='m_cancel'){M.a=null;vMont()}

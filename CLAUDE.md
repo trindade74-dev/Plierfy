@@ -14,6 +14,7 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 - `app/tabelas.js` (`window.TAB`): tabela 36 da NBR 5410 (A1 a G, cobre e alumínio, PVC e EPR), agrupamento Ref1 a Ref5, temperatura ar e solo, resistências.
 - `app/data.js` (`window.DATA`): disjuntores padrão, margem de 5% para carga contínua, presets de equipamentos, categorias Neoenergia, textos de normas.
 - `app/calc.js` (`window.ENG`): motor de cálculo. `dimensionar(f, D)` devolve seção, disjuntor, Iz, queda de tensão.
+- `app/pdf.js` (`window.PDF`): gerador de PDF próprio, sem dependências (Helvetica/Helvetica-Bold WinAnsi, retângulos, linhas, texto horizontal e vertical, coordenadas em mm). Carregado antes do `app.js` e no precache do `sw.js`.
 - `app/app.js`: interface (abas Início, Calcular, Quadro, Montagem, Normas, Ajustes). Estado em `localStorage`, chave `eletrica.v1`.
 
 ## Serviços e quadros
@@ -52,13 +53,13 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 
 ## Etiqueta da tampa
 
-- Montagem → "Imprimir etiqueta da tampa" (`printSheet`, `printHTML`, `imprimir`). Gera `#print` e chama `window.print()`; o CSS `@media print` esconde o resto. A4 deitada, sem cabos.
+- Montagem → "Imprimir etiqueta da tampa" (`printSheet`). "Salvar PDF" gera o arquivo com `etiquetaPDF()` (pdf.js) e `salvarPDF()` entrega: no celular abre o compartilhar (`navigator.share` com arquivo), no computador baixa. "Imprimir pelo navegador" usa o caminho antigo (`printHTML`, `#print`, `window.print()`). A4 deitada, sem cabos.
 - Escala real: 1 módulo = 18 mm (alinha com os disjuntores); baia longa sai em partes de até 15 módulos. "Caber na folha" encolhe a baia inteira numa linha.
 - Circuitos numerados na ordem das baias; nome na vertical com fonte calculada para caber (até 2 linhas). Opcional: vagas como RESERVA e lista de circuitos.
 
 ## Cache e PWA
 
-Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v9` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
+Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v10` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
 
 ## Convenções
 
