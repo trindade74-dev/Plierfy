@@ -3,11 +3,26 @@ const D=window.DATA,KEY='eletrica.v1';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmt=(n,d=1)=>Number(n).toLocaleString('pt-BR',{maximumFractionDigits:d,minimumFractionDigits:0});
+/* Serviços (obras) e quadros. S.it, S.bays, S.pentes, S.wires, S.cap e S.zoom
+   apontam para o quadro aberto (S.cur), então o resto do app não muda. */
+const QF=['it','bays','pentes','wires','cap','zoom'];
+const uid=p=>p+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const novoQ=nome=>({id:uid('q'),nome,it:[],bays:[[]],pentes:[],wires:[],cap:30,zoom:0});
+function curS(o=S){return o.servicos.find(x=>x.id===o.cur.s)||o.servicos[0]}
+function curQ(o=S){const s=curS(o);return s.quadros.find(x=>x.id===o.cur.q)||s.quadros[0]}
+function load(){const def={padrao:'neo',volt:220,seq:1,nr:{},servicos:[],cur:{}};let o;
+ try{o=Object.assign(def,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){o=def}
+ if(!o.servicos.length){ // migra o quadro único das versões anteriores
+  const q=novoQ('Quadro 1');QF.forEach(k=>{if(o[k]!==undefined)q[k]=o[k]});
+  o.servicos=[{id:uid('s'),nome:'Meu serviço',quadros:[q]}]}
+ QF.forEach(k=>delete o[k]);
+ const s=curS(o);o.cur={s:s.id,q:curQ(o).id};
+ QF.forEach(k=>Object.defineProperty(o,k,{enumerable:false,configurable:true,get(){return curQ(o)[k]},set(v){curQ(o)[k]=v}}));
+ return o}
 let S=load();
-function load(){const def={padrao:'neo',volt:220,it:[],bays:[[]],seq:1,nr:{},cap:30,pentes:[],wires:[],zoom:0};try{return Object.assign(def,JSON.parse(localStorage.getItem(KEY)||'{}'))}catch(e){return def}}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),1800)}
-let tab='calc';
+let tab='inicio',aberto=null;
 let F={nome:'Chuveiro 5500 W',pot:5500,dist:15,poles:2,volt:220,fp:1,metodo:'B1',agrup:1,temp:30,min:2.5,mol:true,cont:true,excl:true,minIn:0,
  material:'COBRE',isol:'PVC',ref:'Ref1',disp:'T',distEixos:0};
 
@@ -58,7 +73,7 @@ function addItem(o){const c=Object.assign({id:'c'+(S.seq++),k:'dj',nome:'Circuit
  S.it.push(c);sync();save();return c}
 
 /* ---------- navegação ---------- */
-function setTab(t){tab=t;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));$('#main').classList.toggle('wide',t==='mont');({calc:vCalc,quadro:vQuadro,mont:vMont,normas:vNormas,cfg:vCfg})[t]();window.scrollTo(0,0)}
+function setTab(t){tab=t;document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));$('#main').classList.toggle('wide',t==='mont');({inicio:vInicio,calc:vCalc,quadro:vQuadro,mont:vMont,normas:vNormas,cfg:vCfg})[t]();window.scrollTo(0,0)}
 function seg(name,opts,val){return`<div class="seg" data-seg="${name}">${opts.map(([v,l])=>`<button data-v="${v}" class="${String(v)===String(val)?'on':''}">${l}</button>`).join('')}</div>`}
 
 /* ---------- tela: calcular ---------- */
@@ -510,6 +525,29 @@ function addSheet(){
  <button class="btn ghost" style="width:100%;margin-top:14px" data-act="close">Fechar</button>`);
 }
 
+/* ---------- tela: serviços e quadros ---------- */
+function vInicio(){
+ const ab=aberto||S.cur.s,dois=(a,id,t,cls='bad')=>`<button class="btn sm ${cls}" data-act="${a}" data-id="${id}">${t}</button>`;
+ $('#main').innerHTML=`<h2>Selecionar serviço</h2>
+ ${S.servicos.map(s=>{const open=s.id===ab,n=s.quadros.reduce((a,q)=>a+q.it.length,0);
+  return`<div class="card ${s.id===S.cur.s?'hl':''}">
+  <div class="srow" data-act="s_open" data-id="${s.id}"><div><b>${esc(s.nome)}</b><div class="muted">${s.quadros.length} ${s.quadros.length>1?'quadros':'quadro'} · ${n} equipamento${n==1?'':'s'}</div></div><span class="muted">${open?'▲':'▼'}</span></div>
+  ${open?`<div class="qlist">${s.quadros.map(q=>{const on=s.id===S.cur.s&&q.id===S.cur.q;
+   return`<div class="qrow ${on?'on':''}"><div data-act="q_sel" data-s="${s.id}" data-id="${q.id}" style="flex:1"><b>${esc(q.nome)}</b>${on?' <span class="tag" style="color:var(--cta)">aberto</span>':''}<div class="muted">${q.it.length} equipamento${q.it.length==1?'':'s'} · ${q.bays.length} baia${q.bays.length==1?'':'s'}</div></div>
+   ${dois('q_ren',q.id,'Renomear','ghost').replace('data-id','data-s="'+s.id+'" data-id')}${s.quadros.length>1?dois('q_del',q.id,'Excluir').replace('data-id','data-s="'+s.id+'" data-id'):''}</div>`}).join('')}
+   <div class="row" style="margin-top:10px"><button class="btn" data-act="q_new" data-s="${s.id}">+ Adicionar quadro</button>${dois('s_ren',s.id,'Renomear serviço','ghost')}</div>
+   ${S.servicos.length>1?`<div style="margin-top:8px">${dois('s_del',s.id,'Excluir serviço')}</div>`:''}</div>`:''}
+  </div>`}).join('')}
+ <button class="btn cta" style="width:100%;margin-top:6px" data-act="s_new">+ Criar serviço</button>
+ <p class="muted" style="margin-top:10px">Cada quadro guarda seus circuitos, baias, pentes e cabos. Calcular, Quadro e Montagem trabalham no quadro aberto, mostrado no topo.</p>`;
+}
+function nomeSheet(tit,val,act,s,id){
+ sheet(`<h2 style="margin-top:0">${tit}</h2><label>Nome</label><input id="nm" value="${esc(val)}" placeholder="Ex.: Casa Renato">
+ <div class="row" style="margin-top:14px"><button class="btn cta" data-act="${act}" data-s="${s||''}" data-id="${id||''}">Salvar</button><button class="btn ghost" data-act="close">Cancelar</button></div>`);
+ const i=$('#nm');i.focus();i.select();
+ i.onkeydown=e=>{if(e.key==='Enter')$('#sheet [data-act="'+act+'"]').click()}}
+function abrirQ(s,q){S.cur={s,q};M.a=null;F.volt=S.volt;save();hdr()}
+
 /* ---------- normas e ajustes ---------- */
 function vNormas(){
  $('#main').innerHTML=`<h2>NBR 5410</h2>${D.nbr.map(x=>`<div class="card"><b>${x.t}</b><div class="muted">${x.d}</div></div>`).join('')}
@@ -538,7 +576,7 @@ function vCfg(){
  <div class="kv"><span>Versão dos dados</span><b>${D.versao}</b></div>
  <button class="btn" data-act="atualizar">Limpar cache e atualizar</button>
  <p class="muted">Use se o app abrir uma versão antiga. Apaga só o cache do aplicativo; os circuitos e o quadro continuam.</p></div>
- <h2>Dados</h2><div class="card"><button class="btn bad" data-act="wipe">Apagar quadro e circuitos</button><p class="muted">Tudo fica só neste aparelho.</p></div>`;
+ <h2>Dados</h2><div class="card"><button class="btn bad" data-act="wipe">Esvaziar o quadro aberto</button><p class="muted">Apaga circuitos, pentes e cabos de ${esc(curS().nome)} · ${esc(curQ().nome)}. Serviços e quadros se excluem na tela Início.</p><p class="muted">Tudo fica só neste aparelho.</p></div>`;
 }
 
 /* ---------- eventos ---------- */
@@ -564,7 +602,7 @@ document.addEventListener('click',e=>{
  const a=e.target.closest('[data-act]');if(!a)return;
  const act=a.dataset.act,id=a.dataset.id;
  if(act==='save'){const r=calc(F);if(!r.ok)return toast('Corrija o cálculo antes');
-  addItem({nome:F.nome||'Circuito',poles:F.poles,In:r.In,ib:r.Ib,pot:F.pot,dist:F.dist,s:r.s,Iz:r.Iz,mol:F.mol,cont:F.cont});toast('Salvo no quadro')}
+  addItem({nome:F.nome||'Circuito',poles:F.poles,In:r.In,ib:r.Ib,pot:F.pot,dist:F.dist,s:r.s,Iz:r.Iz,mol:F.mol,cont:F.cont});toast(`Salvo em ${curS().nome} · ${curQ().nome}`)}
  else if(act==='balance'){balance();vQuadro();toast('Fases balanceadas')}
  else if(act==='edit')editSheet(id);
  else if(act==='close')closeSheet();
@@ -583,6 +621,23 @@ document.addEventListener('click',e=>{
  else if(act==='size'){balance();organize();vMont();toast('Quadro dimensionado')}
  else if(act==='addbay'){S.bays.push([]);save();vMont()}
  else if(act==='delbay'){const i=S.bays.findIndex((b,i)=>i>0&&!b.length);if(i>0){S.bays.splice(i,1);S.pentes=S.pentes.filter(p=>p.bay!==i);S.pentes.forEach(p=>{if(p.bay>i)p.bay--});save();vMont()}else toast('Nenhuma baia vazia')}
+ else if(act==='home')setTab('inicio');
+ else if(act==='s_open'){aberto=(aberto||S.cur.s)===id?'-':id;vInicio()}
+ else if(act==='s_new')nomeSheet('Criar serviço','','s_new_ok');
+ else if(act==='s_new_ok'){const nome=$('#nm').value.trim();if(!nome)return toast('Dê um nome ao serviço');
+  const q=novoQ('Quadro 1'),sv={id:uid('s'),nome,quadros:[q]};S.servicos.push(sv);abrirQ(sv.id,q.id);aberto=sv.id;closeSheet();vInicio();toast('Serviço criado')}
+ else if(act==='s_ren'){const sv=S.servicos.find(x=>x.id===id);nomeSheet('Renomear serviço',sv.nome,'s_ren_ok','',id)}
+ else if(act==='s_ren_ok'){const sv=S.servicos.find(x=>x.id===id),nome=$('#nm').value.trim();if(nome)sv.nome=nome;save();hdr();closeSheet();vInicio()}
+ else if(act==='s_del'){if(!a.dataset.sure){a.dataset.sure=1;a.textContent='Toque de novo: apaga o serviço e todos os quadros';return}
+  S.servicos=S.servicos.filter(x=>x.id!==id);if(S.cur.s===id){const sv=S.servicos[0];abrirQ(sv.id,sv.quadros[0].id)}save();hdr();vInicio();toast('Serviço excluído')}
+ else if(act==='q_new'){const sv=S.servicos.find(x=>x.id===a.dataset.s);nomeSheet('Adicionar quadro','Quadro '+(sv.quadros.length+1),'q_new_ok',sv.id)}
+ else if(act==='q_new_ok'){const sv=S.servicos.find(x=>x.id===a.dataset.s),q=novoQ($('#nm').value.trim()||'Quadro '+(sv.quadros.length+1));
+  sv.quadros.push(q);abrirQ(sv.id,q.id);closeSheet();vInicio();toast('Quadro adicionado e aberto')}
+ else if(act==='q_ren'){const q=S.servicos.find(x=>x.id===a.dataset.s).quadros.find(x=>x.id===id);nomeSheet('Renomear quadro',q.nome,'q_ren_ok',a.dataset.s,id)}
+ else if(act==='q_ren_ok'){const q=S.servicos.find(x=>x.id===a.dataset.s).quadros.find(x=>x.id===id),nome=$('#nm').value.trim();if(nome)q.nome=nome;save();hdr();closeSheet();vInicio()}
+ else if(act==='q_del'){if(!a.dataset.sure){a.dataset.sure=1;a.textContent='Toque de novo';return}
+  const sv=S.servicos.find(x=>x.id===a.dataset.s);sv.quadros=sv.quadros.filter(x=>x.id!==id);if(S.cur.q===id)abrirQ(sv.id,sv.quadros[0].id);save();hdr();vInicio();toast('Quadro excluído')}
+ else if(act==='q_sel'){abrirQ(a.dataset.s,id);aberto=a.dataset.s;toast(`${curS().nome} · ${curQ().nome} aberto`);setTab('quadro')}
  else if(act==='m_mode'){M.mode=a.dataset.v;M.a=null;vMont()}
  else if(act==='m_cor'){M.cor=a.dataset.v;vMont()}
  else if(act==='m_cancel'){M.a=null;vMont()}
@@ -626,7 +681,7 @@ document.addEventListener('input',e=>{
   fixMetodo();vCalc();$('#preset').value=t.value}
  if(t.dataset.nr!==undefined){S.nr[t.dataset.nr]=t.checked;save()}
 });
-function hdr(){$('#std').textContent=S.padrao==='neo'?'NEOENERGIA DF':'PADRÃO GENÉRICO'}
-F.volt=S.volt;hdr();setTab('calc');
+function hdr(){$('#std').textContent=S.padrao==='neo'?'NEOENERGIA DF':'PADRÃO GENÉRICO';$('#cur').textContent=`${curS().nome} › ${curQ().nome}`}
+F.volt=S.volt;hdr();setTab('inicio');
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
 })();

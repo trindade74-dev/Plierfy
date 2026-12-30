@@ -29,7 +29,7 @@ select option{background:#14122a}
 .ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
 .muted{color:var(--dust);font-size:12px;line-height:1.5}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:rgba(11,10,20,.96);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
-nav button{flex:1;background:none;border:0;color:var(--dust);padding:14px 2px;font:600 11px ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
+nav button{flex:1;background:none;border:0;color:var(--dust);padding:14px 1px;font:600 10px ui-monospace,monospace;letter-spacing:.02em;text-transform:uppercase}
 nav button.on{color:var(--cta);box-shadow:inset 0 2px var(--cta)}
 .bar{height:22px;border-radius:6px;border:1.5px solid var(--line);margin:4px 0;position:relative;overflow:hidden}
 .bar i{position:absolute;inset:0 auto 0 0;display:block}
@@ -59,3 +59,10 @@ main.wide{max-width:1500px}
 #board .wire{cursor:pointer}
 #board .ins{fill:#fc6e20;pointer-events:none}
 #board .ins.ghost{fill:rgba(252,110,32,.25);stroke:#fc6e20;stroke-width:1.5}
+/* serviços */
+.cur{display:block;background:none;border:0;padding:3px 0 0;color:var(--sand);font:12px ui-monospace,monospace;max-width:62vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;cursor:pointer}
+.cur:after{content:" ▾";color:var(--ember)}
+.srow{display:flex;justify-content:space-between;align-items:center;cursor:pointer;gap:8px}
+.qlist{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
+.qrow{display:flex;gap:6px;align-items:center;padding:8px;border-radius:10px;border:1.5px solid var(--line);margin-bottom:6px;cursor:pointer}
+.qrow.on{border-color:var(--cta)}

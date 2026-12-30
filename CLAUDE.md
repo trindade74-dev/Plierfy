@@ -14,7 +14,14 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 - `app/tabelas.js` (`window.TAB`): tabela 36 da NBR 5410 (A1 a G, cobre e alumínio, PVC e EPR), agrupamento Ref1 a Ref5, temperatura ar e solo, resistências.
 - `app/data.js` (`window.DATA`): disjuntores padrão, margem de 5% para carga contínua, presets de equipamentos, categorias Neoenergia, textos de normas.
 - `app/calc.js` (`window.ENG`): motor de cálculo. `dimensionar(f, D)` devolve seção, disjuntor, Iz, queda de tensão.
-- `app/app.js`: interface (abas Calcular, Quadro, Montagem, Normas, Ajustes). Estado em `localStorage`, chave `eletrica.v1`.
+- `app/app.js`: interface (abas Início, Calcular, Quadro, Montagem, Normas, Ajustes). Estado em `localStorage`, chave `eletrica.v1`.
+
+## Serviços e quadros
+
+- `S.servicos = [{id, nome, quadros:[{id, nome, it, bays, pentes, wires, cap, zoom}]}]`, quadro aberto em `S.cur = {s, q}`.
+- `S.it`, `S.bays`, `S.pentes`, `S.wires`, `S.cap` e `S.zoom` são getters/setters não enumeráveis que apontam para o quadro aberto (`curQ()`). Por isso o resto do código usa `S.it` normalmente. Trocar de quadro: `abrirQ(s, q)`.
+- `load()` migra o formato antigo (quadro único na raiz) para o serviço "Meu serviço".
+- Tela Início (`vInicio`): selecionar, criar, renomear e excluir serviços; adicionar, abrir, renomear e excluir quadros. O topo mostra `serviço › quadro` e volta para o Início ao tocar.
 - `app/styles.css`: estilo (paleta Sollun: fundo #0b0a14, laranja #d97543, ciano #7dd3d8).
 
 ## Regras do cálculo (não quebrar)
@@ -40,7 +47,7 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 
 ## Cache e PWA
 
-Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v6` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
+Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v7` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
 
 ## Convenções
 
