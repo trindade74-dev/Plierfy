@@ -371,7 +371,7 @@ function vMont(){
  $('#main').innerHTML=`
  <div class="mtools">
   <div class="seg"><button data-act="m_mode" data-v="move" class="${!wm?'on':''}">Mover / editar</button><button data-act="m_mode" data-v="wire" class="${wm?'on':''}">Criar conexão</button></div>
-  <div class="seg"><button data-act="m_zoom" data-v="-1">−</button><button data-act="m_zoom" data-v="0">Ajustar</button><button data-act="m_zoom" data-v="1">+</button></div>
+  <div class="seg"><button data-act="m_zoom" data-v="-1">−</button><button data-act="m_zoom" data-v="0">Ajustar</button><button data-act="m_zoom" data-v="1">+</button><button id="undo" data-act="undo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer">↶</button><button id="redo" data-act="redo" title="Refazer (Ctrl+Y)" aria-label="Refazer">↷</button></div>
  </div>
  ${wm?`<div class="mtools"><div class="sw">${Object.keys(COR).map(k=>`<button data-act="m_cor" data-v="${k}" class="${M.cor===k?'on':''}" title="${CORN[k]}" style="--c:${COR[k]}"></button>`).join('')}</div>
   <span class="muted">${M.a?`Ponto A: <b>${esc(termRole(M.a)?.nome||'')}</b>. Toque no ponto B.`:'Toque no ponto A (início da conexão).'}</span>${M.a?'<button class="btn sm ghost" data-act="m_cancel">Cancelar</button>':''}</div>`
@@ -387,7 +387,7 @@ function vMont(){
  <div class="fab"><button class="btn cta" data-act="add">+ Equipamento</button> <button class="btn" style="background:#0b0a14" data-act="size">Dimensionar</button></div>`;
  const z=zoomOf(R),sv=$('#board');sv.setAttribute('width',Math.round(R.W*z));sv.setAttribute('height',Math.round(R.H*z));
  const nw=$('#bwrap');nw.scrollLeft=sl;nw.scrollTop=stp;
- bindBoard(R);
+ bindBoard(R);updUR();
 }
 
 function obs(){

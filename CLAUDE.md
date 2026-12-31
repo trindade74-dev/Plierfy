@@ -27,11 +27,11 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 
 ## Desfazer / refazer
 
-- Botões ↶ ↷ no topo (`#undo`, `#redo`) e Ctrl+Z / Ctrl+Y (ou Ctrl+Shift+Z) fora de campos de texto.
+- Botões ↶ ↷ (`#undo`, `#redo`) na fileira do zoom da Montagem, depois do +, com o mesmo estilo `.seg`. Ctrl+Z / Ctrl+Y (ou Ctrl+Shift+Z) funcionam em qualquer aba, fora de campos de texto.
 - `save()` empilha o estado anterior em `UN` (até 60 passos, só na memória da sessão) e limpa `RE`. Saves da mesma ação (mesmo ciclo de eventos) viram um passo só. Mudança só de zoom ou de quadro aberto não entra.
 - `voltar(de, para, msg)` restaura o JSON, recria `S` com `load()` e redesenha a aba atual.
 - Na inicialização o estado migrado é gravado sem entrar no histórico.
-- Em telas até 420 px o chip do padrão some do topo para caber os botões.
+- Topo: alicate (`app/icons/alicate.png`, no precache) + "Plierfy".
 
 ## Regras do cálculo (não quebrar)
 
@@ -67,7 +67,7 @@ Produção: https://plierfy.vercel.app (Vercel, deploy automático a cada push n
 
 ## Cache e PWA
 
-Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v11` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
+Ao mudar arquivos do app, subir a versão do cache em `sw.js` (`plierfy-v12` hoje). Os arquivos html, js e webmanifest usam rede primeiro. Ajustes tem o botão "Limpar cache e atualizar".
 
 ## Convenções
 

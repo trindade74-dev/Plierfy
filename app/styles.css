@@ -3,7 +3,8 @@
 html,body{margin:0;background:var(--bg);color:var(--sand)}
 body{padding-bottom:calc(72px + env(safe-area-inset-bottom));min-height:100vh;background-image:radial-gradient(#1a1830 1px,transparent 1px);background-size:18px 18px}
 header{display:flex;justify-content:space-between;align-items:center;padding:calc(12px + env(safe-area-inset-top)) 16px 10px;position:sticky;top:0;background:rgba(11,10,20,.92);backdrop-filter:blur(8px);z-index:5;border-bottom:1px solid var(--line)}
-.logo{font:600 15px ui-monospace,monospace;letter-spacing:.14em;color:var(--ion)}
+.logo{display:flex;align-items:center;gap:8px;font:700 19px ui-monospace,monospace;letter-spacing:.06em;color:var(--ion)}
+.logo img{width:26px;height:26px;flex-shrink:0}
 .chip{font:11px ui-monospace,monospace;border:1px solid var(--ember);color:var(--ember);padding:4px 8px;border-radius:99px}
 main{padding:14px 14px 20px;max-width:640px;margin:auto}
 h2{font:600 12px ui-monospace,monospace;letter-spacing:.14em;text-transform:uppercase;color:var(--ion);margin:18px 0 8px}
@@ -88,9 +89,5 @@ main.wide{max-width:1500px}
  .plist th,.plist td{border:.6pt solid #000;padding:1.2mm 2mm;text-align:left}
  .plist th{background:#eee}
 }
-/* desfazer / refazer */
-.hr{display:flex;align-items:center;gap:6px;flex-shrink:0}
-.ur{width:38px;height:38px;border-radius:10px;border:1.5px solid var(--line);background:transparent;color:var(--sand);font-size:20px;line-height:1;padding:0;cursor:pointer}
-.ur:not(:disabled):active{border-color:var(--cta);color:var(--cta)}
-.ur:disabled{opacity:.3;cursor:default}
-@media (max-width:420px){.hr .chip{display:none}}
+/* desfazer / refazer (na fileira do zoom da Montagem) */
+.seg button:disabled{opacity:.35;cursor:default}
